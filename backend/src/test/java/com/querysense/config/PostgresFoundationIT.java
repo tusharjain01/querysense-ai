@@ -3,12 +3,16 @@ package com.querysense.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.querysense.analytics.fixture.SyntheticDataGenerator;
 import com.querysense.analytics.fixture.SyntheticDataGenerator.Settings;
+import com.querysense.analytics.semantic.AnalyticsSchema.DataType;
+import com.querysense.analytics.semantic.SchemaRegistryService;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
@@ -105,6 +109,47 @@ class PostgresFoundationIT {
 
     @Autowired
     private ObjectMapper json;
+
+    @Autowired
+    private SchemaRegistryService schemaRegistry;
+
+    @Test
+    void extractsApprovedMetadataAndKeepsSnapshotWhenRefreshFails(
+            @Autowired @Qualifier("analyticsJdbcTemplate") NamedParameterJdbcTemplate analytics) throws Exception {
+        var schema = schemaRegistry.schema();
+        assertThat(schema.tables()).containsOnlyKeys("orders", "order_items", "products", "categories", "customers");
+        var orders = schema.tables().get("orders");
+        assertThat(orders.primaryKey()).containsExactly("order_id");
+        var amount = orders.columns().get("total_amount");
+        assertThat(amount.type()).isEqualTo(DataType.NUMERIC);
+        assertThat(amount.precision()).isEqualTo(14);
+        assertThat(amount.scale()).isEqualTo(2);
+        assertThat(schema.relationships()).hasSize(4);
+
+        String context = schemaRegistry.promptContext(Map.of("GROSS_PROFIT", Set.of("CATEGORY")));
+        assertThat(context).contains("sum(x * (y - z))", "analytics.order_items.unit_cost",
+                        "analytics.products.category_id -> analytics.categories.category_id", "COMPLETED")
+                .doesNotContain("total_amount", "analytics.customers", "ecommerce", "app.users");
+
+        var owner = ownerJdbc("analytics", ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD);
+        owner.execute("REVOKE SELECT ON analytics.categories FROM querysense_analytics_reader");
+        try {
+            // REFERENCES exposes column metadata without permitting reads.
+            owner.execute("GRANT REFERENCES ON analytics.categories TO querysense_analytics_reader");
+            assertThat(analytics.getJdbcOperations().queryForObject("""
+                    SELECT count(*) FROM information_schema.columns c
+                    JOIN information_schema.views v USING (table_catalog, table_schema, table_name)
+                    WHERE c.table_schema = 'analytics' AND c.table_name = 'categories'
+                    """, Long.class)).isEqualTo(2L);
+            assertThatThrownBy(schemaRegistry::refresh).isInstanceOf(IllegalStateException.class);
+            assertThat(schemaRegistry.schema()).isSameAs(schema);
+        } finally {
+            owner.execute("REVOKE REFERENCES ON analytics.categories FROM querysense_analytics_reader");
+            owner.execute("GRANT SELECT ON analytics.categories TO querysense_analytics_reader");
+        }
+        schemaRegistry.refresh();
+        assertThat(schemaRegistry.schema()).isEqualTo(schema).isNotSameAs(schema);
+    }
 
     @Test
     void registersValidatesAndAuthenticatesUsingPrivatePasswordStorage() throws Exception {

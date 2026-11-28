@@ -33,6 +33,8 @@ springdoc:
   remove-broken-reference-definitions: false
 
 querysense:
+  semantic:
+    metadata-timeout-seconds: ${SEMANTIC_METADATA_TIMEOUT_SECONDS:5}
   llm:
     provider: ${LLM_PROVIDER:mock}
     timeout: ${LLM_REQUEST_TIMEOUT:PT10S}

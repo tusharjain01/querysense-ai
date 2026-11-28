@@ -60,6 +60,8 @@ Read AGENTS.md and relevant specifications. Implement only requested phase, insp
 
 **Acceptance gate:** Tests for metric compatibility, fan-out and approved context.
 
+**Implemented.** The registry loads five approved views through the analytics runtime data source and validates a versioned catalog at startup. It resolves all six metrics through directed, grain-preserving join paths, links synonyms deterministically, and renders context for selected metrics and dimensions. See [semantic layer](SEMANTIC_LAYER.md) and [verification status](PROGRESS.md).
+
 **Before advancing:** report files changed, actual verification commands/outcomes, code flow, decisions, limitations and manual steps. Update progress and API/architecture docs if contracts changed.
 
 ## Phase 7 — Intent recognition

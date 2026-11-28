@@ -1,0 +1,131 @@
+version: v1
+businessTimezone: Asia/Kolkata
+
+views:
+  orders:
+    primaryKey: order_id
+    columns: [order_id, customer_id, order_date, status, total_amount]
+  order_items:
+    primaryKey: item_id
+    columns: [item_id, order_id, product_id, quantity, unit_price, unit_cost]
+  customers:
+    primaryKey: customer_id
+    columns: [customer_id, name, city, state]
+  products:
+    primaryKey: product_id
+    columns: [product_id, category_id, name, price]
+  categories:
+    primaryKey: category_id
+    columns: [category_id, name]
+
+relationships:
+  - foreignKey: {table: orders, column: customer_id}
+    primaryKey: {table: customers, column: customer_id}
+  - foreignKey: {table: order_items, column: order_id}
+    primaryKey: {table: orders, column: order_id}
+  - foreignKey: {table: order_items, column: product_id}
+    primaryKey: {table: products, column: product_id}
+  - foreignKey: {table: products, column: category_id}
+    primaryKey: {table: categories, column: category_id}
+
+dimensions:
+  - id: CUSTOMER
+    kind: FIELD
+    column: {table: customers, column: name}
+    entityKey: {table: customers, column: customer_id}
+  - id: CITY
+    kind: FIELD
+    column: {table: customers, column: city}
+    entityKey: null
+  - id: STATE
+    kind: FIELD
+    column: {table: customers, column: state}
+    entityKey: null
+  - id: PRODUCT
+    kind: FIELD
+    column: {table: products, column: name}
+    entityKey: {table: products, column: product_id}
+  - id: CATEGORY
+    kind: FIELD
+    column: {table: categories, column: name}
+    entityKey: {table: categories, column: category_id}
+  - id: DAY
+    kind: DAY
+    column: {table: orders, column: order_date}
+    entityKey: null
+  - id: WEEK
+    kind: WEEK
+    column: {table: orders, column: order_date}
+    entityKey: null
+  - id: MONTH
+    kind: MONTH
+    column: {table: orders, column: order_date}
+    entityKey: null
+
+metrics:
+  - id: REVENUE
+    grain: orders
+    calculation: SUM
+    operands: [{table: orders, column: total_amount}]
+    requiredFilters: &completed [{column: {table: orders, column: status}, value: COMPLETED}]
+    dimensions: &orderDimensions [CUSTOMER, CITY, STATE, DAY, WEEK, MONTH]
+  - id: PRODUCT_REVENUE
+    grain: order_items
+    calculation: SUM_PRODUCT
+    operands: [{table: order_items, column: quantity}, {table: order_items, column: unit_price}]
+    requiredFilters: *completed
+    dimensions: &itemDimensions [CUSTOMER, CITY, STATE, PRODUCT, CATEGORY, DAY, WEEK, MONTH]
+  - id: ORDER_COUNT
+    grain: orders
+    calculation: COUNT_DISTINCT
+    operands: [{table: orders, column: order_id}]
+    requiredFilters: *completed
+    dimensions: *orderDimensions
+  - id: UNITS_SOLD
+    grain: order_items
+    calculation: SUM
+    operands: [{table: order_items, column: quantity}]
+    requiredFilters: *completed
+    dimensions: *itemDimensions
+  - id: GROSS_PROFIT
+    grain: order_items
+    calculation: SUM_MARGIN
+    operands: [{table: order_items, column: quantity}, {table: order_items, column: unit_price}, {table: order_items, column: unit_cost}]
+    requiredFilters: *completed
+    dimensions: *itemDimensions
+  - id: AVG_ORDER_VALUE
+    grain: orders
+    calculation: AVERAGE
+    operands: [{table: orders, column: total_amount}]
+    requiredFilters: *completed
+    dimensions: *orderDimensions
+
+synonyms:
+  revenue: {metrics: [REVENUE], dimensions: []}
+  net revenue: {metrics: [], dimensions: []}
+  net sales: {metrics: [], dimensions: []}
+  refund adjusted revenue: {metrics: [], dimensions: []}
+  sales: {metrics: [REVENUE, UNITS_SOLD], dimensions: []}
+  product revenue: {metrics: [PRODUCT_REVENUE], dimensions: []}
+  product sales: {metrics: [PRODUCT_REVENUE, UNITS_SOLD], dimensions: []}
+  order count: {metrics: [ORDER_COUNT], dimensions: []}
+  orders: {metrics: [ORDER_COUNT], dimensions: []}
+  units sold: {metrics: [UNITS_SOLD], dimensions: []}
+  profit: {metrics: [GROSS_PROFIT], dimensions: []}
+  gross profit: {metrics: [GROSS_PROFIT], dimensions: []}
+  aov: {metrics: [AVG_ORDER_VALUE], dimensions: []}
+  average order value: {metrics: [AVG_ORDER_VALUE], dimensions: []}
+  customer: {metrics: [], dimensions: [CUSTOMER]}
+  buyer: {metrics: [], dimensions: [CUSTOMER]}
+  city: {metrics: [], dimensions: [CITY]}
+  customer city: {metrics: [], dimensions: [CITY]}
+  delivery city: {metrics: [], dimensions: []}
+  shipping city: {metrics: [], dimensions: []}
+  state: {metrics: [], dimensions: [STATE]}
+  delivery state: {metrics: [], dimensions: []}
+  shipping state: {metrics: [], dimensions: []}
+  product: {metrics: [], dimensions: [PRODUCT]}
+  category: {metrics: [], dimensions: [CATEGORY]}
+  daily: {metrics: [], dimensions: [DAY]}
+  weekly: {metrics: [], dimensions: [WEEK]}
+  monthly: {metrics: [], dimensions: [MONTH]}

@@ -1,31 +1,41 @@
-# Semantic layer
+# Analytics semantic layer
 
-Business metrics are versioned configuration, not model guesses. Registry validates all names, grain, allowed dimensions, mandatory predicates and relationships at startup. Use fully qualified analytics views, canonical aliases and explicit column references. The LLM may select metric IDs but may not invent formulas.
+Phase 6 provides an internal catalog for the five approved views in the `analytics` schema. The service reads names, data types, numeric precision and scale, and reported nullability from PostgreSQL's `information_schema` through the analytics runtime data source. It requires effective SELECT privilege on each column and intersects the results with the view and column allowlist in `backend/src/main/resources/semantic/catalog.yml`. PostgreSQL views do not carry primary and foreign key constraints, so the catalog declares logical keys based on the direct projections of the constrained source tables. View nullability is metadata and may be more conservative than the source constraints.
 
-| Metric ID | Grain | Formula | Mandatory filter |
+## Metrics
+
+All six metrics require `analytics.orders.status = COMPLETED`. Currency is INR. Calendar grouping uses `Asia/Kolkata` and weeks start on Monday. Amounts are gross completed-order values before refunds. Sales tax, discounts, and shipping charges are outside the model. City and state describe the customer, and payment and return data are outside the approved views.
+
+| Metric | Base grain | Calculation | Compatible dimensions |
 |---|---|---|---|
-| REVENUE | ORDER | SUM(o.total_amount) | o.status = COMPLETED |
-| PRODUCT_REVENUE | ORDER_ITEM | SUM(oi.quantity * oi.unit_price) | o.status = COMPLETED |
-| ORDER_COUNT | ORDER | COUNT(DISTINCT o.order_id) | o.status = COMPLETED |
-| UNITS_SOLD | ORDER_ITEM | SUM(oi.quantity) | o.status = COMPLETED |
-| GROSS_PROFIT | ORDER_ITEM | SUM(oi.quantity * (oi.unit_price-oi.unit_cost)) | o.status = COMPLETED |
-| AVG_ORDER_VALUE | ORDER | AVG(o.total_amount) | o.status = COMPLETED |
+| `REVENUE` | One row per order | Sum stored order totals | Customer, city, state, day, week, month |
+| `PRODUCT_REVENUE` | One row per line item | Sum quantity × unit sale price | Order dimensions plus product and category |
+| `ORDER_COUNT` | One row per order | Count distinct order IDs | Customer, city, state, day, week, month |
+| `UNITS_SOLD` | One row per line item | Sum quantity | Order dimensions plus product and category |
+| `GROSS_PROFIT` | One row per line item | Sum quantity × (unit sale price − historical unit cost) | Order dimensions plus product and category |
+| `AVG_ORDER_VALUE` | One row per order | Average of stored order totals | Customer, city, state, day, week, month |
 
-Revenue means gross completed order value before returns, not net revenue or cash received. No refund deduction in MVP. Show this assumption. Product/category revenue uses PRODUCT_REVENUE. Customer/city/order-time revenue uses REVENUE unless product filters require item-level semantics; clarify if meaning changes. Reject unsupported combinations rather than silently switching grain.
+Product revenue uses historical line prices. Gross profit measures merchandise margin before refunds and operating costs. Changing a grouping does not silently change which metric is used. Product-level order count and average order value are unsupported. Entity dimensions carry their IDs so later consumers can distinguish equal display names.
 
-## Dimensions and joins
-CUSTOMER, CITY, STATE via customers; PRODUCT and CATEGORY via products/categories; DAY, WEEK, MONTH via order_date in business timezone. Approved paths orders.customer_id -> customers.customer_id; order_items.order_id -> orders.order_id; order_items.product_id -> products.product_id; products.category_id -> categories.category_id. Never aggregate order totals after an unbounded one-to-many join. ORDER_COUNT by product requires distinct orders and explicit compatible plan. AVG_ORDER_VALUE cannot be grouped by product in MVP. Require deterministic tie-breaker by entity ID for rankings.
+## Join safety
 
-## Synonyms and ambiguity
-Buyer/customer -> CUSTOMER; sales -> REVENUE or UNITS_SOLD; best/top -> ranking with unknown metric unless explicit; profit -> GROSS_PROFIT; recent -> ambiguous period; last month -> previous calendar month. Never map delivery city to customer city silently.
+Every approved edge goes from a foreign key to the target view's logical primary key.
 
-## Config shape
-```yaml
-metrics:
-  PRODUCT_REVENUE:
-    grain: ORDER_ITEM
-    expression: 'SUM(oi.quantity * oi.unit_price)'
-    requiredFilters: ['o.status = :completedStatus']
-    dimensions: [PRODUCT, CATEGORY, CUSTOMER, CITY, DAY, MONTH]
-```
-Store metrics.yml, dimensions.yml, relationships.yml, synonyms.yml under backend resources/semantic. Parameter names/values derive from trusted registry. Unit tests cover each metric, joins, defaults and incompatible combinations. Semantic correctness should be enforced by canonical query templates/compiler for supported MVP queries; model SQL candidates outside verifiable subset are rejected.
+- Orders → customers via `customer_id`.
+- Order items → orders via `order_id`.
+- Order items → products via `product_id`.
+- Products → categories via `category_id`.
+
+The catalog validates the key columns and types and rejects cycles, multiple routes to the same view, unknown identifiers, incompatible dimensions, bad calculation operand counts or types, and missing completed-order filters. `resolve` starts at the metric grain and follows only approved forward paths. An order metric cannot traverse orders → order items, which would repeat totals for orders with multiple items. Future SQL generation and validation must consume the resolved plan. The registry does not parse or execute SQL.
+
+## Linking and prompt context
+
+`link` lowercases with a fixed locale, tokenizes whole words, and takes the longest configured phrase at each position. For example, “product revenue” resolves to `PRODUCT_REVENUE`, “buyer” to `CUSTOMER`, and “sales” retains `REVENUE` and `UNITS_SOLD` as candidates. “Delivery city” suppresses the generic city match. “Net revenue”, “net sales”, and “refund-adjusted revenue” suppress the gross metric candidates. The linker provides candidates. Intent recognition, negotiation of ambiguous requests, and value extraction belong to later phases.
+
+`promptContext` accepts a selection of metric and dimension IDs. The output includes only the selected calculations, mandatory filter, dimensions, join paths, logical grain keys, and relevant approved columns and types. It uses deterministic ordering and does not include input text, database rows, credentials, or private tables.
+
+## Startup, refresh, and verification
+
+Configuration and view metadata are required for normal startup. `SEMANTIC_METADATA_TIMEOUT_SECONDS` defaults to five seconds, in addition to the existing connection pool timeout. The immutable catalog is cached per backend instance. An internal synchronized `refresh()` rereads live metadata and publishes a new snapshot only after validation succeeds. Readers can keep using the previous snapshot if refresh fails. YAML changes require a deployment. There is no HTTP refresh route. View uniqueness depends on the approved view definitions continuing to preserve source grain, so view changes need schema review.
+
+Run `./mvnw clean verify` from `backend/` with Java 21 and Docker available. `SemanticCatalogTest` exercises business rules without a database. `PostgresFoundationIT` checks extraction with the restricted role and refresh after temporarily replacing SELECT with REFERENCES, which keeps metadata visible without allowing reads. When using Neon, rebuild and start the backend with `docker compose up -d --build --wait backend`. Startup validates the deployed views without reading business rows.
