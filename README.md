@@ -1,22 +1,36 @@
 # QuerySense AI
 
-QuerySense AI is a Text-to-SQL portfolio project for synthetic e-commerce analytics. The local stack includes the API, frontend connectivity page, PostgreSQL database foundation and Redis.
+QuerySense AI is a Text-to-SQL portfolio project for synthetic e-commerce analytics. The stack includes a Spring Boot API, a React frontend, Neon-hosted PostgreSQL, and optional local Redis.
 
-## Run locally
+## Use hosted PostgreSQL on Neon
 
-Use Java 21, Docker with Compose, and Node 24 LTS. The frontend also accepts Node 22.13+ within the 22.x line and Node 26. The backend includes the Maven Wrapper.
+Keep the direct Neon connection string in `DATABASE_URL` in the ignored root `.env`, along with the four database role passwords and JWT signing key. Spring derives both TLS URLs from the Neon hostname. The connection pools authenticate with their restricted QuerySense runtime roles. The owner passwords are used only for explicit schema setup and analytics seeding.
 
-From the repository root, create `.env` from `.env.example` on first setup and fill in `POSTGRES_PASSWORD` and the four database role passwords with distinct local-only values. Generate the backend-only `AUTH_JWT_SECRET` with `openssl rand -base64 32` and set it in the ignored `.env`. Use shell-compatible assignments in this file. Run these commands from the repository root.
+Export `.env` from the repository root. First-time provisioning uses Python 3 and a current PostgreSQL client.
 
 ```sh
 set -a
 . ./.env
 set +a
-docker compose up -d --wait
-sh infra/postgres/bootstrap.sh
+sh infra/neon/bootstrap.sh
 ```
 
-Start the API in the shell where you exported the credentials. The default profile applies both Flyway tracks on startup. Start the frontend in a separate terminal.
+On a fresh branch, apply the SQL once from the repository root. Set `NEON_HOST` to the direct hostname from your connection string. Apply only missing scripts on an existing schema.
+
+```sh
+PGSSLMODE=require PGCHANNELBINDING=require PGPASSWORD="$APP_MIGRATION_PASSWORD" \
+  psql -X -w -v ON_ERROR_STOP=1 --single-transaction -h "$NEON_HOST" \
+  -U querysense_app_owner -d querysense_app \
+  -f backend/src/main/resources/db/migration/app/V1__application_tables.sql \
+  -f backend/src/main/resources/db/migration/app/V2__login_rate_limits.sql
+
+PGSSLMODE=require PGCHANNELBINDING=require PGPASSWORD="$ANALYTICS_MIGRATION_PASSWORD" \
+  psql -X -w -v ON_ERROR_STOP=1 --single-transaction -h "$NEON_HOST" \
+  -U querysense_analytics_owner -d querysense_analytics \
+  -f backend/src/main/resources/db/migration/analytics/V1__analytics_tables_and_views.sql
+```
+
+Run Spring Boot from the same shell, or start the backend container from the repository root. Compose reads `.env` directly.
 
 ```sh
 cd backend
@@ -24,14 +38,23 @@ cd backend
 ```
 
 ```sh
+docker compose up -d --build --wait backend
+curl -fsS http://127.0.0.1:8080/actuator/health/readiness
+```
+
+Backend startup requires both schemas to be in place. The frontend can use its existing Vite proxy. This setup creates fresh Neon databases. Existing local users and other records require an explicit data transfer before cutover. See the [hosted database notes](docs/DATABASE_DESIGN.md#hosted-postgresql-on-neon).
+
+## Run the frontend locally
+
+Use Java 21 for a host-run backend and Node 24 LTS for the frontend. Start Vite in a separate terminal.
+
+```sh
 cd frontend
 npm ci
 npm run dev
 ```
 
-Open [the local frontend](http://127.0.0.1:5173) and select **Check connection**. Expect **Backend is reachable**. Stop the API and check again to see the unavailable state. You can also run `curl -fsS http://127.0.0.1:8080/actuator/health` and expect `"status":"UP"` when the API and database probes are healthy. Check `/actuator/health/liveness` for process health and `/actuator/health/readiness` for runtime database access. In the default development profile, open [Swagger UI](http://127.0.0.1:8080/swagger-ui.html). See the [API contract](docs/API_CONTRACT.md) for correlation headers, CORS and error responses.
-
-PostgreSQL and Redis publish loopback ports only. Compose checks their startup independently of Spring Boot. PostgreSQL readiness requires an authenticated query against the configured database, and Redis readiness requires a successful ping. PostgreSQL stores data in a named volume, and Redis uses append-only persistence in its own volume. Use `docker compose down` to stop the services and keep both volumes. PostgreSQL uses the password during initial volume setup. An existing volume retains its existing password.
+Open [the local frontend](http://127.0.0.1:5173) and select **Check connection**. The [backend readiness endpoint](http://127.0.0.1:8080/actuator/health/readiness) checks access to both Neon databases.
 
 ## Verify authentication in the browser
 
@@ -47,11 +70,15 @@ After bootstrap, choose one dataset for an empty analytics database. Run the fol
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=seed -Dspring-boot.run.arguments="--querysense.seed.size=demo --querysense.seed.value=42 --querysense.seed.orders=100000"
 ```
 
-See the [database design](docs/DATABASE_DESIGN.md) for privileges, fixture settings, and schema diagrams. To check fixture data with the reader login, run this from the repository root after seeding.
+See the [database design](docs/DATABASE_DESIGN.md) for privileges, fixture settings, and schema diagrams.
 
-```sh
-docker compose exec -T -e ANALYTICS_DB_PASSWORD postgres sh -ec 'PGPASSWORD="$ANALYTICS_DB_PASSWORD" psql -X -h postgres -d querysense_analytics -U querysense_analytics_reader -c "SELECT status, count(*) FROM analytics.orders GROUP BY status ORDER BY status"'
-```
+## PostgreSQL vector support
+
+The Neon bootstrap enables pgvector in `querysense_app.vector_store`. From a `psql` connection to that database, verify with `SELECT extversion FROM pg_extension WHERE extname = 'vector';`. A sample vector distance is `SELECT '[1,2]'::vector_store.vector OPERATOR(vector_store.<->) '[4,6]'::vector_store.vector;`, which returns `5`.
+
+## LLM provider
+
+The backend defaults to a deterministic mock. To configure Gemini or opt into the live connectivity test, follow the [AI integration guide](docs/AI_INTEGRATION.md). Keep `GEMINI_API_KEY` in the backend environment.
 
 ## Source layout
 

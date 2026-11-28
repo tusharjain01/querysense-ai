@@ -1,6 +1,6 @@
 # Database design
 
-The local PostgreSQL 17 instance hosts `querysense_app` and `querysense_analytics`. The Compose bootstrap creates databases and logins. Two Flyway runs apply versioned SQL from `db/migration/app` and `db/migration/analytics`. Each has its own `flyway.flyway_schema_history`, accessible to that database’s owner. Hibernate does not generate DDL.
+Neon hosts `querysense_app` and `querysense_analytics`. The Neon bootstrap creates databases and logins. Apply versioned SQL from `db/migration/app` and `db/migration/analytics` explicitly as the corresponding schema owner before starting the backend. Hibernate does not generate DDL.
 
 Spring uses the primary application pool and `transactionManager` for JPA. The qualified `analyticsJdbcTemplate` and `analyticsTransactionManager` target the reader pool. Mark analytics transactions read-only to have the transaction manager issue `SET TRANSACTION READ ONLY`. The PostgreSQL role also defaults to read-only transactions. There are no cross-database transactions in this phase.
 
@@ -76,17 +76,17 @@ Use order-item grain for product and category sales. Joining orders to items bef
 
 | Login | Connects to | Privileges |
 |---|---|---|
-| Compose PostgreSQL bootstrap admin | Local instance | Creates the two databases and logins |
-| `querysense_app_owner` | `querysense_app` | Owns app DDL and Flyway history |
+| Neon project administrator | Hosted Neon branch | Creates and owns the two databases and provisions the restricted logins |
+| `querysense_app_owner` | `querysense_app` | Owns app DDL |
 | `querysense_app_runtime` | `querysense_app` | Usage of `app`; explicit CRUD on application tables and read/insert on audit events |
-| `querysense_analytics_owner` | `querysense_analytics` | Owns analytics DDL, views and Flyway history; development fixture writer |
+| `querysense_analytics_owner` | `querysense_analytics` | Owns analytics DDL, views; development fixture writer |
 | `querysense_analytics_reader` | `querysense_analytics` | Usage of `analytics`, SELECT on the five views, fixed search path, read-only default, 5-second statement and 1-second lock timeouts |
 
-Bootstrap revokes PUBLIC connect and temporary-object privileges on the dedicated local cluster. The two product databases also revoke PUBLIC access to the `public` schema. The analytics database revokes public execution of large-object creation functions, which otherwise do not require schema creation privileges. There are no role memberships or runtime grants to private tables or Flyway history. The default transaction mode is a second layer. Explicit object grants still deny writes if a client changes its session default. PostgreSQL’s built-in catalog visibility and functions still require application-level query policy when arbitrary generated SQL is introduced. Production deployments should provision the same boundaries through their infrastructure and keep migration secrets out of routine runtime configuration.
+Bootstrap revokes PUBLIC connect and temporary-object privileges on both QuerySense databases. The two product databases also revoke PUBLIC access to the `public` schema. The analytics database revokes public execution of large-object creation functions, which otherwise do not require schema creation privileges. There are no role memberships or runtime grants to private tables. The default transaction mode is a second layer. Explicit object grants still deny writes if a client changes its session default. PostgreSQL’s built-in catalog visibility and functions still require application-level query policy when arbitrary generated SQL is introduced. Production deployments should provision the same boundaries through their infrastructure and keep migration secrets out of routine runtime configuration.
 
 ## Bootstrap and fixtures
 
-Follow the [README](../README.md) to bring up Compose, run the bootstrap and start Spring. Bootstrap is safe to rerun serially with the same settings, including on an existing Phase 1 volume. Bootstrap stops if an existing QuerySense login has unexpected role attributes or membership, or if an existing QuerySense database has the wrong owner. It does not reconcile arbitrary object grants. Password changes for existing logins require an explicit credential rotation by the database administrator. Spring rejects a runtime username that matches its configured migration username even when migrations are disabled. Pool acquisition timeouts can be set with `APP_DB_POOL_CONNECTION_TIMEOUT` and `ANALYTICS_DB_POOL_CONNECTION_TIMEOUT`.
+Follow the [README](../README.md) to provision Neon and start Spring. Bootstrap is safe to rerun serially with the same settings, on the same Neon branch. Bootstrap stops if an existing QuerySense login has unexpected role attributes or membership, or if an existing QuerySense database has the wrong owner. It does not reconcile arbitrary object grants. Password changes for existing logins require an explicit credential rotation by the database administrator. Spring rejects a runtime username that matches its configured migration username even when migrations are disabled. Pool acquisition timeouts can be set with `APP_DB_POOL_CONNECTION_TIMEOUT` and `ANALYTICS_DB_POOL_CONNECTION_TIMEOUT`.
 
 The `seed` profile runs a one-shot CLI, uses the analytics owner and is unavailable with `prod`. Seeding is opt-in and atomic. A transaction-scoped advisory lock serializes competing invocations. The generator uses READ COMMITTED so the emptiness check sees a competing seed’s commit after waiting for the lock. A populated database causes the command to stop before changing data. Use a fresh analytics database for a different seed or preset.
 
@@ -96,3 +96,15 @@ The `seed` profile runs a one-shot CLI, uses the analytics owner and is unavaila
 | `demo` | 10,000 | 20 | 1,000 | 100,000 | 300,000 |
 
 Both presets default to seed 42 and anchor `2026-01-01`. Override `querysense.seed.value`, `anchor`, `customers`, `categories`, `products`, or `orders` via CLI properties. The same settings reproduce the same records, including prices and dates. Fixture email addresses use `example.invalid`. Integration tests check both sizes and the small fixture’s known completed revenue of INR 11,375.40.
+
+## Vector extension
+
+Neon supplies pgvector. The privileged Neon bootstrap installs it in the administrator-owned `querysense_app.vector_store` schema. The app owner and runtime logins get schema usage. The analytics database has no vector extension. Any future embedding tables and indexes should be introduced through an versioned application SQL script. This setup provides vector types and operators. The application has no embedding or retrieval flow yet. [pgvector release](https://github.com/pgvector/pgvector/releases/tag/v0.8.7) · [PostgreSQL extension privileges](https://www.postgresql.org/docs/17/sql-createextension.html)
+
+## Hosted PostgreSQL on Neon
+
+A dedicated Neon branch can host both QuerySense databases. Use the direct endpoint for explicit schema setup and the Hikari pools. The production and development application datasource boundaries stay the same. The optional backend container connects directly to Neon.
+
+The project administrator owns both database objects and installs pgvector. App and analytics migration roles get `CONNECT` and `CREATE` only on their respective databases and own the schemas and objects they create. SQL-created runtime roles receive the existing migration grants. Bootstrap revokes PUBLIC privileges on both QuerySense databases. It leaves the Neon maintenance database and provider-owned catalogs under Neon’s management. Neon administrators cannot change ACLs on built-in functions, so the large-object function revokes apply only to the isolated Testcontainers database. The reader’s default read-only mode and app-table/view boundaries still apply. Application SQL validation remains necessary before exposing analytics execution. [Neon roles and privileges](https://neon.com/docs/manage/roles) · [Neon pgvector](https://neon.com/docs/extensions/pgvector)
+
+The [setup steps](../README.md#use-hosted-postgresql-on-neon) cover fresh provisioning. Existing local data stays in its local volume until migrated separately.

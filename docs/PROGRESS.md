@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated after Phase 4 on 2026-11-28.
+Updated after Phase 5 verification on 2026-11-29.
 
 | Phase | Status | Verification evidence | Blockers |
 |---|---|---|---|
@@ -8,7 +8,7 @@ Updated after Phase 4 on 2026-11-28.
 | 2. Database and synthetic data | VERIFIED | Review rerun: 5 backend unit/smoke tests, 4 PostgreSQL integration tests. Original verification also covered frontend and isolated Compose | — |
 | 3. Common backend infrastructure | VERIFIED | Clean backend build, 13 unit/HTTP/MockMvc tests and 5 PostgreSQL integration tests | — |
 | 4. Authentication and authorization | VERIFIED | Review rerun: 25 backend tests, 18 frontend tests and clean builds. Initial verification also covered proxied live auth | — |
-| 5. LLM integration | NOT STARTED | — | — |
+| 5. Provider-independent LLM integration | VERIFIED | 41 offline tests passed including loopback Gemini transport and PostgreSQL tests | Live Gemini opt-in skipped |
 | 6. Schema and semantic layer | NOT STARTED | — | — |
 | 7. Intent recognition | NOT STARTED | — | — |
 | 8. Clarification engine | NOT STARTED | — | — |
@@ -93,3 +93,14 @@ Date / phase / changed files / decisions / commands and actual results / manual 
 - Refresh lifecycle timestamps use PostgreSQL’s microsecond precision. Replacement revocation times are clamped to the corresponding row’s creation time. An integration test verifies that an expired refresh produces no successor.
 - The Axios request interceptor rechecks the original session generation immediately before sending a retry. An adapter test changes the session after a retry is queued and verifies that the stale request is canceled.
 - `./mvnw clean verify` passed 15 unit/HTTP/MockMvc tests and 10 PostgreSQL integration tests with zero failures or skips. Frontend formatting, lint, typecheck, all 18 tests, and the production build passed. `npm audit` reported zero findings. No migration or dependency versions changed.
+
+## Phase 5 report
+
+- **Gateway** — The `llm` package implements text and validated Java record responses with provider-neutral results, token usage and safe failure reasons. The provider-check prompt and deterministic mock fixtures live under `resources/prompts`.
+- **Provider** — Spring AI 1.1.8 uses the Gemini Developer API through the Google SDK. The API key and model ID come from environment-backed Spring AI properties. Mock mode is the default.
+- **Resilience** — The SDK applies the per-attempt HTTP deadline. One gateway retry loop respects the attempt and elapsed-time budgets, and a Resilience4j circuit breaker gates calls. Quota and non-transient failures return immediately. Micrometer tracks sanitized outcomes, duration and available token counts.
+- **Verification** — On 2026-11-29, `./mvnw clean verify` on Java 21 with Docker Desktop socket overrides passed 32 unit/HTTP tests and 10 PostgreSQL Testcontainers tests. Phase 5 tests covered deterministic mock responses, strict structured output, sanitized failure mapping, usage, circuit breaking, retry budgets, and actual SDK timeout and single-attempt behavior against a loopback fake server. The optional live Gemini test was skipped by default.
+- **Manual check** — The [AI integration guide](AI_INTEGRATION.md) describes obtaining an API key, choosing a supported Free Tier model, configuring it, and opting into the live test.
+- **Live verification** — On 2026-11-29, the opt-in `GeminiLiveIT` passed against the model configured in `.env`. A synthetic structured request returned the expected status through the Spring AI gateway.
+- **Review verification** — On 2026-11-29, Java 21 `./mvnw clean verify` passed 35 unit/HTTP tests and 10 PostgreSQL Testcontainers tests. New regression tests covered circuit recovery on rate limiting, interruption of the transient failure streak, and unexpected adapter failure metrics. The live test was skipped in this run.
+- **Limitations** — The live smoke test covers one request. Quota and sustained throughput remain unverified. Circuit state and usage counters are per process. Phase 5 exposes no prompt endpoint and ships only the synthetic provider-check template.

@@ -1,3 +1,0 @@
-querysense:
-  database:
-    migrate: ${DB_MIGRATE:false}

@@ -29,6 +29,17 @@ All routes below use `/api/v1/auth`. JSON credentials have the shape `{"email":"
 
 The frontend keeps access tokens in memory and tries the refresh cookie when entering auth pages after a reload. A protected Axios request that returns 401 can be retried once while its original session remains active. A session change cancels a queued retry before dispatch. Concurrent 401s share one refresh per tab. Concurrent refreshes from separate tabs can trigger the server’s reuse defense and require sign-in again.
 
+### Testing authentication in Postman
+
+Import `http://127.0.0.1:8080/v3/api-docs` in Postman and generate a collection. If the import generates a relative server URL, set the collection's base URL to `http://127.0.0.1:8080`. Use the same hostname for every request so Postman can retain the cookies in its cookie jar.
+
+1. Send **Get a CSRF token**. Copy the JSON `token` into the `X-XSRF-TOKEN` header for register, login, refresh, and logout.
+2. Register with a valid test email and a password of at least 12 characters, then sign in with the same credentials. Postman stores the refresh cookie from the login response.
+3. For **Get the signed-in user**, select Bearer Token and paste the login response's `accessToken`.
+4. Send **Refresh the session** with the CSRF header and cookie jar enabled. Use the new access token for subsequent requests. Send **Sign out** with the CSRF header to clear the refresh session.
+
+The OpenAPI document is also available through Swagger UI at `http://127.0.0.1:8080/swagger-ui.html`. A working authentication flow requires the application schema in Neon.
+
 ## Planned business API
 
 Business routes use `/api/v1` and JSON UTF-8. Success payloads are route-specific. UUIDs are strings, timestamps use ISO-8601 UTC, and decimal result values use strings to preserve precision. These routes will use the implemented bearer authentication boundary. Private resources require ownership (404 for non-owned resources). Pagination defaults to page 0, size 20, maximum 100, with stable sorting by creation time and ID.

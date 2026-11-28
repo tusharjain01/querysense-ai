@@ -18,7 +18,7 @@ Backend:
 - Spring Data JPA
 - Spring JDBC
 - Spring Security
-- Flyway
+- Versioned PostgreSQL schema scripts
 - JSqlParser
 - Resilience4j
 - JUnit, Mockito and Testcontainers
@@ -53,7 +53,7 @@ Infrastructure:
 6. Do not expose JPA entities directly through REST APIs.
 7. Use interfaces where multiple implementations or external integrations are expected.
 8. Follow SOLID principles without unnecessary abstractions.
-9. Use Flyway for every database schema change.
+9. Keep database schema changes in versioned SQL scripts and apply them explicitly.
 10. Use separate data sources for application metadata and analytics queries.
 11. Keep LLM providers behind a provider-independent gateway.
 12. Use typed structured outputs for LLM-generated intent.

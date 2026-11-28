@@ -14,9 +14,9 @@ Read AGENTS.md and relevant specifications. Implement only requested phase, insp
 
 ## Phase 2 — Database and synthetic data
 
-**Codex instruction:** Create two databases with separate runtime and migration credentials; Flyway migrations, views, explicit datasources, JPA app only, deterministic fixture/demo generator, constraints and indexes.
+**Codex instruction:** Create two databases with separate runtime and migration credentials; versioned SQL scripts, views, explicit datasources, JPA app only, deterministic fixture/demo generator, constraints and indexes.
 
-**Implementation outline.** Keep app metadata and analytics in separate databases. Set up one migration owner and one runtime login per database, with the analytics reader restricted to approved views. Run versioned Flyway migrations as each owner. Use an opt-in transactional seed command for the small and demo presets. Seed reproducible e-commerce fixtures with known totals and assert those totals through the reader connection.
+**Implementation outline.** Keep app metadata and analytics in separate databases. Set up one migration owner and one runtime login per database, with the analytics reader restricted to approved views. Apply versioned SQL scripts explicitly as each owner. Use an opt-in transactional seed command for the small and demo presets. Seed reproducible e-commerce fixtures with known totals and assert those totals through the reader connection.
 
 **Acceptance gate:** Testcontainers migrations and denied access using runtime roles; fixture totals consistent.
 
@@ -48,7 +48,7 @@ Read AGENTS.md and relevant specifications. Implement only requested phase, insp
 
 **Implementation outline.** Use Gemini as the cloud candidate and verify free-tier availability for the configured model and region at implementation time. Keep the model ID and API key server-side. Select the deterministic adapter by configuration for local development and CI, and test provider failures without spending quota.
 
-**Acceptance gate:** Mock tests and optional live smoke with key; no arbitrary prompt endpoint.
+**Acceptance gate:** Offline tests cover deterministic fixtures, structured DTO validation, provider failure mapping, retry bounds, timeout, breaker and token accounting. Live Gemini smoke is opt-in. No arbitrary prompt endpoint.
 
 **Before advancing:** report files changed, actual verification commands/outcomes, code flow, decisions, limitations and manual steps. Update progress and API/architecture docs if contracts changed.
 

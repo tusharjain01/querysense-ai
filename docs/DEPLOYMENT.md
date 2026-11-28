@@ -2,7 +2,7 @@
 
 See the [local setup guide](../README.md) for current bootstrap, startup, and synthetic data commands. The environment and deployment design below describe the target application.
 
-Prerequisites Java 21, Docker Compose, Node supported by selected Vite version, Git. Maven wrapper and npm lockfile. Verify versions in README. Local ports frontend 5173, backend 8080, postgres 5432, redis 6379; bind DB/Redis to loopback only when needed. Deployment exposes Nginx only, reverse proxy /api to backend; SPA fallback; HTTPS required for public use.
+Prerequisites Java 21, Docker Compose, Node supported by selected Vite version, Git. Maven wrapper and npm lockfile. Verify versions in README. Local ports are 5173 for the frontend, 8080 for the backend, and 6379 for optional Redis. The application databases are hosted on Neon. Deployment exposes Nginx only, reverse proxy /api to backend; SPA fallback; HTTPS required for public use.
 
 ## Environment
 .env.example placeholders: APP_DB_URL, APP_DB_USER, APP_DB_PASSWORD, ANALYTICS_DB_URL, ANALYTICS_DB_USER, ANALYTICS_DB_PASSWORD, MIGRATION_DB_USER, MIGRATION_DB_PASSWORD (separate per DB as needed), REDIS_URL, JWT_SECRET or key paths, LLM_PROVIDER=mock, LLM_MODEL, GEMINI_API_KEY, BUSINESS_TIMEZONE=Asia/Kolkata. Never commit .env. Use secure production secrets and fail startup if required secrets missing. Separate dev/test/prod profiles; mock explicit in prod demo configuration.
@@ -10,8 +10,8 @@ Prerequisites Java 21, Docker Compose, Node supported by selected Vite version, 
 ## Target commands (after implementation)
 ```bash
 cp .env.example .env
-# configure local secrets before startup
-docker compose up --build
+# configure Neon and backend secrets before startup
+docker compose up --build backend
 # backend
 cd backend && ./mvnw verify
 # frontend, in separate shell from repo root

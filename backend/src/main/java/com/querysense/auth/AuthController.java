@@ -2,6 +2,9 @@ package com.querysense.auth;
 
 import com.querysense.common.web.ApiException;
 import com.querysense.common.web.ErrorCode;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -32,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Profile("!smoke")
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @RequestMapping(SecurityConfiguration.AUTH_PATH)
+@Tag(name = "Authentication")
 class AuthController {
     static final String REFRESH_COOKIE = "querysense_refresh";
     private final AuthService auth;
@@ -62,17 +66,21 @@ class AuthController {
     }
 
     @GetMapping("/csrf")
+    @Operation(summary = "Get a CSRF token", description = "Retain the response cookie and send the JSON token in X-XSRF-TOKEN on authentication POST requests.")
     CsrfResponse csrf(CsrfToken csrfToken) {
         return new CsrfResponse(csrfToken.getToken());
     }
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Register a user", security = @SecurityRequirement(name = "csrfToken"))
     AuthService.UserProfile register(@Valid @RequestBody Registration input) {
         return auth.register(input.email(), input.password());
     }
 
     @PostMapping("/login")
+    @Operation(summary = "Sign in", description = "Returns an access JWT and sets the refresh cookie.",
+            security = @SecurityRequirement(name = "csrfToken"))
     AuthService.AccessSession login(@Valid @RequestBody Credentials input, HttpServletRequest request,
                                     HttpServletResponse response) {
         var retry = limiter.retryAfter(request.getRemoteAddr());
@@ -84,6 +92,8 @@ class AuthController {
     }
 
     @PostMapping("/refresh")
+    @Operation(summary = "Refresh the session", description = "Sends and rotates the refresh cookie.",
+            security = @SecurityRequirement(name = "csrfToken"))
     AuthService.AccessSession refresh(@CookieValue(name = REFRESH_COOKIE, required = false) String token,
                                       HttpServletResponse response) {
         var session = auth.refresh(token);
@@ -96,12 +106,15 @@ class AuthController {
 
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Sign out", description = "Revokes the refresh session and clears its cookie.",
+            security = @SecurityRequirement(name = "csrfToken"))
     void logout(@CookieValue(name = REFRESH_COOKIE, required = false) String token, HttpServletResponse response) {
         auth.logout(token);
         setCookie(response, "", Duration.ZERO);
     }
 
     @GetMapping("/me")
+    @Operation(summary = "Get the signed-in user", security = @SecurityRequirement(name = "bearerAuth"))
     AuthService.UserProfile currentUser(@AuthenticationPrincipal Jwt principal) {
         return auth.currentUser(UUID.fromString(principal.getSubject()));
     }

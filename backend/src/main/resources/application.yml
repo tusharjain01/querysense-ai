@@ -16,6 +16,13 @@ logging:
     format:
       console: logstash
 
+# Spring AI 1.1 Google GenAI property names. Only Gemini mode uses these values.
+spring.ai.google.genai:
+  api-key: ${GEMINI_API_KEY:}
+  chat:
+    options:
+      model: ${LLM_MODEL:}
+
 springdoc:
   api-docs:
     enabled: ${API_DOCS_ENABLED:false}
@@ -26,6 +33,16 @@ springdoc:
   remove-broken-reference-definitions: false
 
 querysense:
+  llm:
+    provider: ${LLM_PROVIDER:mock}
+    timeout: ${LLM_REQUEST_TIMEOUT:PT10S}
+    total-timeout: ${LLM_TOTAL_TIMEOUT:PT25S}
+    max-attempts: ${LLM_MAX_ATTEMPTS:2}
+    retry-delay: ${LLM_RETRY_DELAY:PT0.25S}
+    failure-threshold: ${LLM_FAILURE_THRESHOLD:4}
+    circuit-wait: ${LLM_CIRCUIT_WAIT:PT30S}
+    max-input-chars: ${LLM_MAX_INPUT_CHARS:8000}
+    max-output-tokens: ${LLM_MAX_OUTPUT_TOKENS:512}
   auth:
     jwt-secret: ${AUTH_JWT_SECRET:}
     issuer: ${AUTH_JWT_ISSUER:querysense}
@@ -63,8 +80,6 @@ spring:
   config:
     activate:
       on-profile: '!smoke'
-  flyway:
-    enabled: false
   jpa:
     open-in-view: false
     hibernate:
@@ -81,9 +96,9 @@ management:
 
 querysense:
   database:
-    migrate: ${DB_MIGRATE:true}
+    neon-url: ${DATABASE_URL:}
     app:
-      url: ${APP_DB_URL:jdbc:postgresql://127.0.0.1:${POSTGRES_PORT:5432}/querysense_app}
+      url: ${APP_DB_URL:}
       username: ${APP_DB_USER:querysense_app_runtime}
       password: ${APP_DB_PASSWORD:}
       migration-username: ${APP_MIGRATION_USER:querysense_app_owner}
@@ -91,7 +106,7 @@ querysense:
       maximum-pool-size: ${APP_DB_POOL_SIZE:5}
       connection-timeout: ${APP_DB_POOL_CONNECTION_TIMEOUT:30s}
     analytics:
-      url: ${ANALYTICS_DB_URL:jdbc:postgresql://127.0.0.1:${POSTGRES_PORT:5432}/querysense_analytics}
+      url: ${ANALYTICS_DB_URL:}
       username: ${ANALYTICS_DB_USER:querysense_analytics_reader}
       password: ${ANALYTICS_DB_PASSWORD:}
       migration-username: ${ANALYTICS_MIGRATION_USER:querysense_analytics_owner}

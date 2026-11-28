@@ -26,7 +26,9 @@ import org.springframework.http.MediaType;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -79,9 +81,20 @@ class PostgresFoundationIT {
     static void databases(DynamicPropertyRegistry registry) throws Exception {
         bootstrap();
         bootstrap();
+        loadSchema(ownerJdbc("app", APP_OWNER, APP_OWNER_PASSWORD),
+                "app/V1__application_tables.sql", "app/V2__login_rate_limits.sql");
+        loadSchema(ownerJdbc("analytics", ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD),
+                "analytics/V1__analytics_tables_and_views.sql");
         properties(registry, "app", APP_RUNTIME, APP_PASSWORD, APP_OWNER, APP_OWNER_PASSWORD);
         properties(registry, "analytics", ANALYTICS_READER, ANALYTICS_PASSWORD,
                 ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD);
+    }
+
+    private static void loadSchema(JdbcTemplate owner, String... scripts) {
+        var resources = java.util.Arrays.stream(scripts)
+                .map(script -> new ClassPathResource("db/migration/" + script))
+                .toArray(ClassPathResource[]::new);
+        new ResourceDatabasePopulator(resources).execute(owner.getDataSource());
     }
 
     private static final String AUTH = "/api/v1/auth";
@@ -286,7 +299,7 @@ class PostgresFoundationIT {
     }
 
     @Test
-    void migratesBothDatabasesAndUsesRestrictedRuntimeCredentials(
+    void usesPreparedSchemasAndRestrictedRuntimeCredentials(
             @Autowired @Qualifier("appDataSource") DataSource appDataSource,
             @Autowired NamedParameterJdbcTemplate applicationJdbc,
             @Autowired @Qualifier("analyticsJdbcTemplate") NamedParameterJdbcTemplate analytics,
@@ -302,12 +315,6 @@ class PostgresFoundationIT {
         String transactionMode = readOnly.execute(status -> analytics.getJdbcTemplate()
                 .queryForObject("SHOW transaction_read_only", String.class));
         assertThat(transactionMode).isEqualTo("on");
-        assertThat(ownerJdbc("app", APP_OWNER, APP_OWNER_PASSWORD).queryForList(
-                "SELECT version FROM flyway.flyway_schema_history WHERE success", String.class))
-                .contains("1");
-        assertThat(ownerJdbc("analytics", ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD).queryForList(
-                "SELECT version FROM flyway.flyway_schema_history WHERE success", String.class))
-                .contains("1");
         assertThat(app.queryForList("""
                 SELECT tablename FROM pg_tables WHERE schemaname = 'app'
                 """, String.class)).containsExactlyInAnyOrder(
@@ -344,7 +351,6 @@ class PostgresFoundationIT {
                     "SELECT * FROM ecommerce.customers",
                     "SELECT * FROM ecommerce.payments",
                     "SELECT * FROM ecommerce.returns",
-                    "SELECT * FROM flyway.flyway_schema_history",
                     "CREATE TEMP TABLE denied (id int)",
                     "CREATE TABLE analytics.denied (id int)",
                     "SELECT pg_catalog.lo_create(0)",
