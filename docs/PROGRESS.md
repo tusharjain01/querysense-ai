@@ -1,0 +1,60 @@
+# Implementation progress
+
+Updated after Phase 2 on 2026-11-28.
+
+| Phase | Status | Verification evidence | Blockers |
+|---|---|---|---|
+| 1. Project initialization | VERIFIED | Backend and frontend builds, 13 automated tests, live HTTP smoke, PostgreSQL and Redis healthy | — |
+| 2. Database and synthetic data | VERIFIED | Review rerun: 5 backend unit/smoke tests, 4 PostgreSQL integration tests. Original verification also covered frontend and isolated Compose | — |
+| 3. Common backend infrastructure | NOT STARTED | — | — |
+| 4. Authentication and authorization | NOT STARTED | — | — |
+| 5. LLM integration | NOT STARTED | — | — |
+| 6. Schema and semantic layer | NOT STARTED | — | — |
+| 7. Intent recognition | NOT STARTED | — | — |
+| 8. Clarification engine | NOT STARTED | — | — |
+| 9. Conversation management | NOT STARTED | — | — |
+| 10. SQL generation | NOT STARTED | — | — |
+| 11. SQL validation and security | NOT STARTED | — | — |
+| 12. Execution and orchestration | NOT STARTED | — | — |
+| 13. Frontend workspace | NOT STARTED | — | — |
+| 14. History/schema/observability | NOT STARTED | — | — |
+| 15. Testing and AI evaluation | NOT STARTED | — | — |
+| 16. Deployment and documentation | NOT STARTED | — | — |
+
+## Phase report template
+Date / phase / changed files / decisions / commands and actual results / manual verification / known limitations / next phase (not started).
+
+## Phase 1 report
+
+- **Backend** — `backend/pom.xml`, the Maven wrapper and `backend/src/` provide one Java 21 Spring Boot 3.5.16 application. The `dev`, `test` and `prod` settings are in separate profile files. The default `dev` profile binds to loopback, smoke tests use a random loopback port, and `prod` selects structured console logs. Spring Boot Actuator owns the health route.
+- **Frontend** — `frontend/src/app` composes React Router routes, `frontend/src/features/connectivity` owns the landing page and health client, and `frontend/src/components/ui` holds the local shadcn/ui button. `components.json`, strict TypeScript aliases, Tailwind’s Vite plugin, ESLint, and Prettier support the source layout. The health request travels through an exact Vite proxy route to Actuator.
+- **Dependencies** — The npm registry peer ranges were checked before installation. Tailwind and its Vite plugin are both 4.3.5 and the plugin accepts Vite 8. React Router 7.18.7 accepts React 19. ESLint 10.16.0 and TypeScript ESLint 8.74.0 are compatible, with Node 22.13+ on the 22.x line. Prettier 3.10.1 is pinned. Resolved versions are recorded in the lockfile. [Tailwind Vite guide](https://tailwindcss.com/docs/installation/using-vite) · [shadcn/ui Vite guide](https://ui.shadcn.com/docs/installation/vite) · [React Router compatibility](https://reactrouter.com/changelog)
+- **Infrastructure** — `compose.yaml` publishes PostgreSQL and Redis on loopback, with separate health checks and named volumes. Redis uses append-only persistence. `.env.example` leaves the PostgreSQL password blank and `.gitignore` excludes local environment files.
+- **Verification** — `./mvnw clean verify` packaged the executable JAR and passed two HTTP tests covering aggregate health and disabled environment access. `npm ci`, `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` passed. The eleven frontend tests cover route rendering, the fallback route, health response handling, request setup failure and timeout cleanup. `npm audit` reported zero vulnerabilities.
+- **Runtime smoke** — Compose configuration passed validation with a local password supplied and `docker compose up -d --wait` reported both services healthy. The packaged API returned `{"status":"UP"}` directly and via Vite. Vite served the landing HTML and returned HTTP 502 from the proxy after the API stopped.
+- **Manual check** — Follow the [local setup guide](../README.md) to click the connection check with the API running and again after stopping it. Automated route rendering and HTTP smoke checks ran without an interactive browser.
+- **Limitations** — Health measures the API process. Database wiring and fixtures, authentication and AI are deferred. Java emitted a Mockito dynamic-agent warning. npm showed a notice about an optional `fsevents` install script. Neither prevented verification.
+
+### Phase 1 engineering review
+
+- PostgreSQL readiness now requires an authenticated `SELECT 1` against the configured database over the Compose network. The image trusts internal loopback connections, so the probe uses the service hostname. Docker Compose validation and startup passed for both services. The equivalent probe succeeded with the configured password and failed with an invalid one.
+- The connectivity client handles request setup and fetch failures in the same path, aborts a pending request at its deadline, and clears its timer on completion. Vitest covers these cases with fake timers and stubbed fetch, alongside route-rendering smoke tests.
+- Re-ran the clean Maven and npm builds and both test suites. All 13 tests passed, frontend formatting, lint and type checks passed, and npm audit reported zero vulnerabilities. The live HTTP smoke returned `UP` directly and through Vite, 404 for `/actuator/env`, and 502 after the backend stopped.
+
+## Phase 2 report
+
+- **Bootstrap and schema** — `infra/postgres/bootstrap.sh`, `bootstrap.sql`, and `.env.example` provision the two databases and four logins in the existing Compose service. The two Flyway tracks define six app tables, seven analytics base tables, five approved views, constraints, indexes and explicit grants.
+- **Spring wiring** — `DatabaseConfiguration` makes application JPA primary and binds a qualified JDBC template and transaction manager to the read-only analytics pool. `MigrationConfiguration` creates independent Flyway initializers with owner credentials. The `prod` profile defaults to migrations disabled.
+- **Fixtures** — `SyntheticDataGenerator` executes the parameterized fixture settings and fixed generation script in one transaction. The `seed` profile exposes the small and demo presets. A seed run locks against competing seed runs and refuses an already populated database. Cross-table consistency is checked in integration tests. Base-table constraints enforce individual row and foreign-key rules.
+- **Maven** — `./mvnw clean verify` with the Docker Desktop socket configuration passed 2 HTTP smoke tests and 3 Testcontainers integration tests against PostgreSQL 17.12, with zero failures, errors, or skips. The tests checked both migrations, runtime binding, app CRUD, analytics view reads, DML and private access denials, repeatability and financial consistency at both fixture sizes.
+- **Frontend regression** — `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (11 passed) and `npm run build` passed.
+- **Runtime smoke** — An isolated Compose project started healthy. Running the bootstrap twice succeeded. The seed CLI loaded 20 orders, the reader counted all 20 through the approved view, and the packaged API returned `UP` with only runtime database credentials under `prod`. The disposable Compose project was removed after verification.
+- **Manual check** — Follow the [README](../README.md) for bootstrap, API startup, the seed command, and the read-only SQL check. The [database design](DATABASE_DESIGN.md) lists schema, roles, metrics and fixture options.
+- **Limitations** — Cross-table financial rules are enforced by fixture construction and tests. There is no production analytics writer, application CRUD API, or LLM integration in this phase.
+
+### Phase 2 engineering review
+
+- Bootstrap now rejects reused logins with elevated attributes or role membership and rejects existing databases with unexpected owners. A PostgreSQL integration test verifies rejection of an analytics reader that was granted owner membership and successful bootstrap after correcting it.
+- Runtime configuration validates separation from the configured migration username even with no migration password, and exposes validated per-pool acquisition timeouts. No dependency versions or Flyway migration checksums changed.
+- Seeding explicitly uses READ COMMITTED after the advisory lock. The integration suite verifies rollback after a late fixture failure and exactly one commit from two concurrent seed calls.
+- Re-ran `./mvnw clean verify` with the Docker Desktop socket overrides. Five unit/smoke tests and four PostgreSQL 17.12 integration tests passed with zero failures or skips. `sh -n infra/postgres/bootstrap.sh` passed.

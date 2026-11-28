@@ -1,0 +1,297 @@
+package com.querysense.config;
+
+import com.querysense.analytics.fixture.SyntheticDataGenerator;
+import com.querysense.analytics.fixture.SyntheticDataGenerator.Settings;
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.MountableFile;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@ActiveProfiles("test")
+@Testcontainers
+class PostgresFoundationIT {
+    private static final String APP_OWNER = "querysense_app_owner";
+    private static final String APP_RUNTIME = "querysense_app_runtime";
+    private static final String ANALYTICS_OWNER = "querysense_analytics_owner";
+    private static final String ANALYTICS_READER = "querysense_analytics_reader";
+    private static final String APP_OWNER_PASSWORD = UUID.randomUUID().toString();
+    private static final String APP_PASSWORD = UUID.randomUUID().toString();
+    private static final String ANALYTICS_OWNER_PASSWORD = UUID.randomUUID().toString();
+    private static final String ANALYTICS_PASSWORD = UUID.randomUUID().toString();
+    private static final LocalDate ANCHOR = LocalDate.of(2026, 1, 1);
+
+    @Container
+    private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
+            .withDatabaseName("querysense")
+            .withEnv("APP_MIGRATION_PASSWORD", APP_OWNER_PASSWORD)
+            .withEnv("APP_DB_PASSWORD", APP_PASSWORD)
+            .withEnv("ANALYTICS_MIGRATION_PASSWORD", ANALYTICS_OWNER_PASSWORD)
+            .withEnv("ANALYTICS_DB_PASSWORD", ANALYTICS_PASSWORD)
+            .withCopyFileToContainer(
+                    MountableFile.forHostPath(Path.of("..", "infra", "postgres", "bootstrap.sql").toAbsolutePath()),
+                    "/tmp/bootstrap.sql");
+
+    @DynamicPropertySource
+    static void databases(DynamicPropertyRegistry registry) throws Exception {
+        bootstrap();
+        bootstrap();
+        properties(registry, "app", APP_RUNTIME, APP_PASSWORD, APP_OWNER, APP_OWNER_PASSWORD);
+        properties(registry, "analytics", ANALYTICS_READER, ANALYTICS_PASSWORD,
+                ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD);
+    }
+
+    @Test
+    void migratesBothDatabasesAndUsesRestrictedRuntimeCredentials(
+            @Autowired @Qualifier("appDataSource") DataSource appDataSource,
+            @Autowired NamedParameterJdbcTemplate applicationJdbc,
+            @Autowired @Qualifier("analyticsJdbcTemplate") NamedParameterJdbcTemplate analytics,
+            @Autowired @Qualifier("analyticsTransactionManager") JdbcTransactionManager analyticsTransactions) {
+        var app = new JdbcTemplate(appDataSource);
+        assertThat(app.queryForObject("SELECT current_user", String.class)).isEqualTo(APP_RUNTIME);
+        assertThat(applicationJdbc.getJdbcTemplate().queryForObject("SELECT current_user", String.class))
+                .isEqualTo(APP_RUNTIME);
+        assertThat(analytics.getJdbcTemplate().queryForObject("SELECT current_user", String.class))
+                .isEqualTo(ANALYTICS_READER);
+        var readOnly = new TransactionTemplate(analyticsTransactions);
+        readOnly.setReadOnly(true);
+        String transactionMode = readOnly.execute(status -> analytics.getJdbcTemplate()
+                .queryForObject("SHOW transaction_read_only", String.class));
+        assertThat(transactionMode).isEqualTo("on");
+        assertThat(ownerJdbc("app", APP_OWNER, APP_OWNER_PASSWORD).queryForList(
+                "SELECT version FROM flyway.flyway_schema_history WHERE success", String.class))
+                .contains("1");
+        assertThat(ownerJdbc("analytics", ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD).queryForList(
+                "SELECT version FROM flyway.flyway_schema_history WHERE success", String.class))
+                .contains("1");
+        assertThat(app.queryForList("""
+                SELECT tablename FROM pg_tables WHERE schemaname = 'app'
+                """, String.class)).containsExactlyInAnyOrder(
+                "users", "refresh_tokens", "conversations", "messages", "query_history", "audit_events");
+
+        UUID userId = UUID.randomUUID();
+        app.update("INSERT INTO app.users (id, email, password_hash) VALUES (?, ?, ?)",
+                userId, userId + "@example.invalid", "synthetic-hash");
+        assertThat(app.update("UPDATE app.users SET enabled = false WHERE id = ?", userId)).isEqualTo(1);
+        assertThat(app.queryForObject("SELECT enabled FROM app.users WHERE id = ?", Boolean.class, userId))
+                .isFalse();
+        assertThat(app.update("DELETE FROM app.users WHERE id = ?", userId)).isEqualTo(1);
+    }
+
+    @Test
+    void analyticsReaderCanOnlyReadApprovedBusinessViews() throws SQLException {
+        try (var connection = DriverManager.getConnection(url("analytics"), ANALYTICS_READER, ANALYTICS_PASSWORD);
+             var sql = connection.createStatement()) {
+            try (var result = sql.executeQuery("SHOW default_transaction_read_only")) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getString(1)).isEqualTo("on");
+            }
+            // Prove object grants deny writes independently of the session's read-only default.
+            sql.execute("SET default_transaction_read_only = off");
+            for (String view : new String[]{"customers", "categories", "products", "orders", "order_items"}) {
+                try (var result = sql.executeQuery("SELECT count(*) FROM analytics." + view)) {
+                    assertThat(result.next()).isTrue();
+                }
+            }
+            for (String prohibited : new String[]{
+                    "INSERT INTO analytics.customers VALUES (1, 'x', 'x', 'x')",
+                    "UPDATE analytics.customers SET name = 'x'",
+                    "DELETE FROM analytics.customers",
+                    "SELECT * FROM ecommerce.customers",
+                    "SELECT * FROM ecommerce.payments",
+                    "SELECT * FROM ecommerce.returns",
+                    "SELECT * FROM flyway.flyway_schema_history",
+                    "CREATE TEMP TABLE denied (id int)",
+                    "CREATE TABLE analytics.denied (id int)",
+                    "SELECT pg_catalog.lo_create(0)",
+                    "SET ROLE querysense_analytics_owner"}) {
+                assertThatExceptionOfType(SQLException.class).as(prohibited)
+                        .isThrownBy(() -> sql.execute(prohibited))
+                        .satisfies(error -> assertThat(error.getSQLState()).isEqualTo("42501"));
+            }
+            assertThatExceptionOfType(SQLException.class)
+                    .isThrownBy(() -> sql.execute("SELECT email FROM analytics.customers"))
+                    .satisfies(error -> assertThat(error.getSQLState()).isEqualTo("42703"));
+        }
+        assertConnectionDenied(url("app"), ANALYTICS_READER, ANALYTICS_PASSWORD);
+        assertConnectionDenied(url("analytics"), APP_RUNTIME, APP_PASSWORD);
+        assertConnectionDenied(POSTGRES.getJdbcUrl(), ANALYTICS_READER, ANALYTICS_PASSWORD);
+    }
+
+    @Test
+    void bootstrapRejectsAnExistingReaderWithOwnerMembership() throws Exception {
+        adminSql("GRANT querysense_analytics_owner TO querysense_analytics_reader");
+        try {
+            var result = executeBootstrap();
+            assertThat(result.getExitCode()).isNotZero();
+            assertThat(result.getStderr()).contains("unexpected role attributes or memberships");
+        } finally {
+            adminSql("REVOKE querysense_analytics_owner FROM querysense_analytics_reader");
+        }
+        bootstrap();
+    }
+
+    @Test
+    void fixturesAreRepeatableAndFinanciallyConsistent(
+            @Autowired @Qualifier("analyticsJdbcTemplate") NamedParameterJdbcTemplate analytics) throws Exception {
+        var owner = ownerJdbc("analytics", ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD);
+        var generator = new SyntheticDataGenerator(owner.getDataSource());
+        var small = new Settings(42, 12, 3, 10, 20, ANCHOR);
+        generator.generate(small);
+        assertFixture(owner, 12, 3, 10, 20);
+        var revenue = analytics.getJdbcTemplate().queryForObject("""
+                SELECT sum(total_amount) FROM analytics.orders WHERE status = 'COMPLETED'
+                """, BigDecimal.class);
+        assertThat(revenue).isEqualByComparingTo("11375.4");
+        String first = fingerprint(owner);
+        assertThatThrownBy(() -> generator.generate(small)).isInstanceOf(IllegalStateException.class);
+        resetFixture(owner);
+        owner.execute("ALTER TABLE ecommerce.returns ADD CONSTRAINT test_reject_fixture CHECK (quantity > 1)");
+        try {
+            assertThatThrownBy(() -> generator.generate(small)).isInstanceOf(DataAccessException.class)
+                    .rootCause().hasMessageContaining("test_reject_fixture");
+            for (String table : new String[]{"customers", "categories", "products", "orders",
+                    "order_items", "payments", "returns"}) {
+                assertThat(count(owner, table)).as(table).isZero();
+            }
+        } finally {
+            owner.execute("ALTER TABLE ecommerce.returns DROP CONSTRAINT test_reject_fixture");
+        }
+        Callable<Boolean> seed = () -> {
+            try {
+                generator.generate(small);
+                return true;
+            } catch (IllegalStateException alreadySeeded) {
+                assertThat(alreadySeeded).hasMessageContaining("requires an empty analytics database");
+                return false;
+            }
+        };
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var left = executor.submit(seed);
+            var right = executor.submit(seed);
+            assertThat(java.util.List.of(left.get(15, TimeUnit.SECONDS), right.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(true, false);
+        }
+        assertThat(fingerprint(owner)).isEqualTo(first);
+        resetFixture(owner);
+        generator.generate(new Settings(43, 10_000, 20, 1_000, 100_000, ANCHOR));
+        assertFixture(owner, 10_000, 20, 1_000, 100_000);
+        assertThat(count(owner, "order_items")).isEqualTo(300_000);
+    }
+
+    private static void assertFixture(JdbcTemplate owner, int customers, int categories, int products, int orders) {
+        assertThat(count(owner, "customers")).isEqualTo(customers);
+        assertThat(count(owner, "categories")).isEqualTo(categories);
+        assertThat(count(owner, "products")).isEqualTo(products);
+        assertThat(count(owner, "orders")).isEqualTo(orders);
+        assertThat(count(owner, "payments")).isEqualTo(orders);
+        assertThat(count(owner, "returns")).isPositive();
+        assertThat(owner.queryForObject("""
+                SELECT count(*) FROM ecommerce.orders o
+                LEFT JOIN (SELECT order_id, sum(quantity * unit_price) AS total
+                           FROM ecommerce.order_items GROUP BY order_id) i USING (order_id)
+                LEFT JOIN ecommerce.payments p USING (order_id)
+                WHERE o.total_amount IS DISTINCT FROM i.total
+                   OR o.total_amount IS DISTINCT FROM p.amount
+                   OR p.status IS DISTINCT FROM CASE o.status
+                        WHEN 'COMPLETED' THEN 'PAID' WHEN 'PENDING' THEN 'PENDING' ELSE 'FAILED' END
+                   OR (p.paid_at IS NOT NULL AND p.paid_at < o.order_date)
+                """, Long.class)).isZero();
+        assertThat(owner.queryForObject("""
+                SELECT count(*) FROM ecommerce.returns r
+                JOIN ecommerce.order_items i USING (item_id)
+                JOIN ecommerce.orders o USING (order_id)
+                WHERE r.quantity > i.quantity OR o.status <> 'COMPLETED'
+                   OR r.returned_at < o.order_date
+                   OR r.refund_amount <> CASE r.status WHEN 'APPROVED' THEN r.quantity * i.unit_price ELSE 0 END
+                """, Long.class)).isZero();
+    }
+
+    private static String fingerprint(JdbcTemplate owner) {
+        return owner.queryForObject("""
+                SELECT md5(string_agg(to_jsonb(o)::text, '|' ORDER BY order_id))
+                FROM ecommerce.orders o
+                """, String.class);
+    }
+
+    private static long count(JdbcTemplate owner, String table) {
+        return owner.queryForObject("SELECT count(*) FROM ecommerce." + table, Long.class);
+    }
+
+    private static void resetFixture(JdbcTemplate owner) {
+        owner.execute("""
+                TRUNCATE ecommerce.returns, ecommerce.payments, ecommerce.order_items,
+                    ecommerce.orders, ecommerce.products, ecommerce.categories, ecommerce.customers
+                """);
+    }
+
+    private static void assertConnectionDenied(String url, String username, String password) {
+        assertThatExceptionOfType(SQLException.class).isThrownBy(() -> {
+            try (var ignored = DriverManager.getConnection(url, username, password)) {
+                throw new AssertionError("Unexpected database access");
+            }
+        }).satisfies(error -> assertThat(error.getSQLState()).isEqualTo("42501"));
+    }
+
+    private static JdbcTemplate ownerJdbc(String database, String username, String password) {
+        return new JdbcTemplate(new DriverManagerDataSource(url(database), username, password));
+    }
+
+    private static void bootstrap() throws Exception {
+        var result = executeBootstrap();
+        assertThat(result.getExitCode()).withFailMessage("PostgreSQL bootstrap failed").isZero();
+    }
+
+    private static org.testcontainers.containers.Container.ExecResult executeBootstrap() throws Exception {
+        return POSTGRES.execInContainer("psql", "-X", "-U", POSTGRES.getUsername(),
+                "-d", POSTGRES.getDatabaseName(), "-f", "/tmp/bootstrap.sql");
+    }
+
+    private static void adminSql(String statement) throws Exception {
+        var result = POSTGRES.execInContainer("psql", "-X", "-v", "ON_ERROR_STOP=1",
+                "-U", POSTGRES.getUsername(), "-d", POSTGRES.getDatabaseName(), "-c", statement);
+        assertThat(result.getExitCode()).isZero();
+    }
+
+    private static String url(String database) {
+        return "jdbc:postgresql://%s:%d/querysense_%s"
+                .formatted(POSTGRES.getHost(), POSTGRES.getMappedPort(5432), database);
+    }
+
+    private static void properties(DynamicPropertyRegistry registry, String database, String user,
+                                   String password, String owner, String ownerPassword) {
+        String prefix = "querysense.database." + database + ".";
+        registry.add(prefix + "url", () -> url(database));
+        registry.add(prefix + "username", () -> user);
+        registry.add(prefix + "password", () -> password);
+        registry.add(prefix + "migration-username", () -> owner);
+        registry.add(prefix + "migration-password", () -> ownerPassword);
+    }
+}

@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: querysense-api
+  profiles:
+    default: dev
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+      discovery:
+        enabled: false
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+
+---
+spring:
+  config:
+    activate:
+      on-profile: '!smoke'
+  flyway:
+    enabled: false
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate.default_schema: app
+
+querysense:
+  database:
+    migrate: ${DB_MIGRATE:true}
+    app:
+      url: ${APP_DB_URL:jdbc:postgresql://127.0.0.1:${POSTGRES_PORT:5432}/querysense_app}
+      username: ${APP_DB_USER:querysense_app_runtime}
+      password: ${APP_DB_PASSWORD:}
+      migration-username: ${APP_MIGRATION_USER:querysense_app_owner}
+      migration-password: ${APP_MIGRATION_PASSWORD:}
+      maximum-pool-size: ${APP_DB_POOL_SIZE:5}
+      connection-timeout: ${APP_DB_POOL_CONNECTION_TIMEOUT:30s}
+    analytics:
+      url: ${ANALYTICS_DB_URL:jdbc:postgresql://127.0.0.1:${POSTGRES_PORT:5432}/querysense_analytics}
+      username: ${ANALYTICS_DB_USER:querysense_analytics_reader}
+      password: ${ANALYTICS_DB_PASSWORD:}
+      migration-username: ${ANALYTICS_MIGRATION_USER:querysense_analytics_owner}
+      migration-password: ${ANALYTICS_MIGRATION_PASSWORD:}
+      maximum-pool-size: ${ANALYTICS_DB_POOL_SIZE:5}
+      connection-timeout: ${ANALYTICS_DB_POOL_CONNECTION_TIMEOUT:30s}

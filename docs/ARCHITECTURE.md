@@ -1,0 +1,65 @@
+# Architecture
+
+## Current runtime
+
+One Spring Boot executable starts at `com.querysense.QuerySenseApplication`. Future feature packages sit below that root and share one deployable application. In development, the browser calls the exact `/actuator/health` route through Vite. Actuator exposes aggregate health, including PostgreSQL pool connectivity during normal startup. Spring uses the primary application pool for JPA and a qualified read-only JDBC pool for analytics. Separate Flyway initializers use each database owner to apply migrations. Compose also checks PostgreSQL and Redis. Redis has no application client yet.
+
+## Target context
+```mermaid
+flowchart TD
+  UI[React browser] --> API[Spring Boot REST API]
+  API --> O[Query orchestrator]
+  O --> C[Conversation service]
+  C --> APP[(Application PostgreSQL)]
+  C --> R[(Redis cache)]
+  O --> I[Intent recognition]
+  I --> L[LLM gateway]
+  L --> P[Cloud provider or mock]
+  I --> S[Schema registry and semantic layer]
+  O --> A[Clarification engine]
+  A --> S
+  O --> G[SQL generation]
+  G --> L
+  O --> V[SQL validation]
+  V --> E[Query execution]
+  E --> DB[(Restricted analytics views)]
+```
+
+## Modules
+| Package | Responsibility |
+|---|---|
+| auth/user | Credentials, tokens, identity |
+| conversation | Ownership, durable messages, intent snapshots, optimistic version |
+| schema | Approved metadata, glossary, relationships |
+| llm | Provider gateway, prompt templates, usage, timeouts |
+| intent | Typed extraction, validation, relative dates |
+| clarification | Strategy detectors, prioritization, answer resolution |
+| generation | SQL generation and bounded repair |
+| validation | AST policy, parameter/semantic checks, validated capability |
+| execution | Restricted JDBC, typed result mapping |
+| orchestration | Coordinates workflow; no direct repository details |
+| audit/common/config | Errors, metrics, configuration, audit events |
+
+## State machine
+```mermaid
+stateDiagram-v2
+  [*] --> CREATED
+  CREATED --> ANALYZING
+  ANALYZING --> AWAITING_CLARIFICATION
+  AWAITING_CLARIFICATION --> ANALYZING: answer
+  ANALYZING --> GENERATING_SQL: resolved
+  GENERATING_SQL --> VALIDATING
+  VALIDATING --> EXECUTING
+  EXECUTING --> COMPLETED
+  EXECUTING --> GENERATING_SQL: bounded recoverable repair
+  ANALYZING --> FAILED: unsupported or error
+  VALIDATING --> FAILED: policy violation
+  GENERATING_SQL --> FAILED: provider error
+  EXECUTING --> FAILED: terminal error
+  COMPLETED --> ANALYZING: follow-up
+  FAILED --> ANALYZING: new request
+```
+Conversation persists across requests; each query run has its own status. Unsupported is a terminal turn outcome, not a transport error. Only one active turn per conversation. Claim turn atomically in app DB using expectedVersion and clientMessageId; commit before external calls; finalize using compare-and-set. Store request hash and terminal response for replay; mismatched payload under same key conflicts. Expired processing lease must be recovered explicitly (mark failed, never silently replay). Redis is derived cache, version-checked and invalidated/updated after commit; outage falls back to DB. No distributed exactly-once guarantee; read-only execution can repeat after crash, document this.
+
+## Deployment boundaries
+Browser talks only to API (same-origin reverse proxy in deployment). App DB credentials cannot access analytics; analytics reader cannot access app DB. Migration credentials separate. LLM receives approved schema and minimal intent, not raw records. CI uses mock provider. Prefer modular monolith; add separate services only after measured need.
