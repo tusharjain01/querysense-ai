@@ -1,8 +1,16 @@
 # REST API contract
 
-The current application exposes `GET /actuator/health` outside the versioned API. A healthy application responds with HTTP 200 and `{"status":"UP"}`. The business API below describes later phases.
+## Implemented routes and response conventions
 
-Base `/api/v1`. JSON UTF-8; UUID strings; timestamps ISO-8601 UTC; decimal result values serialized as strings to preserve precision. Auth bearer JWT except registration/login/refresh. Refresh cookie HttpOnly, SameSite, Secure in HTTPS; validate CSRF/origin for cookie-authenticated endpoints. All private resources ownership-checked (404 for non-owned resources). Pagination page=0,size=20, max=100; stable sort by createdAt/id. OpenAPI is generated and checked against frontend types.
+- `GET /actuator/health` reports aggregate health. The response contains a status and may advertise health group names. Actuator health responses use Spring Boot’s format rather than the business API envelope.
+- `GET /actuator/health/liveness` reflects process availability. `GET /actuator/health/readiness` also uses both PostgreSQL runtime pools to check access to `app.users` and the approved `analytics.orders` view. A failed readiness check returns HTTP 503 and `{"status":"DOWN"}`. Public health responses omit database details and component status. Redis is monitored by Compose in this phase.
+- `GET /v3/api-docs` serves generated OpenAPI JSON and `/swagger-ui.html` opens Swagger UI. Documentation includes the implemented health routes and the reusable `ApiError` schema. Its server URL uses the configured application context path on the same origin. The default local `dev` profile enables documentation. Other profiles default to disabled. Override with `API_DOCS_ENABLED`.
+- The API returns `X-Correlation-ID`. Clients may supply a UUID in the same header. A valid UUID is normalized to lowercase. When the header is absent or invalid, the server generates one. The error body uses the same value in `traceId`.
+- CORS covers `/api/**` and uses exact origins from the comma-separated `API_CORS_ALLOWED_ORIGINS`. Development defaults allow the local Vite origins on port 5173. Other profiles default to an empty allowlist. `API_CORS_ALLOW_CREDENTIALS` defaults to false. Allowed browser origins can read `X-Correlation-ID`. An origin denied by CORS receives no allow-origin header.
+
+## Planned business API
+
+Business routes use `/api/v1` and JSON UTF-8. Success payloads are route-specific. UUIDs are strings, timestamps use ISO-8601 UTC, and decimal result values use strings to preserve precision. Planned authentication uses bearer JWT except registration/login/refresh. Refresh cookies are HttpOnly, SameSite and Secure in HTTPS, with CSRF/origin checks. Private resources require ownership (404 for non-owned resources). Pagination defaults to page 0, size 20, maximum 100, with stable sorting by creation time and ID.
 
 | Method | Path | Result |
 |---|---|---|
@@ -52,8 +60,36 @@ Reject ambiguous payload shapes. Version advances once per accepted turn; intern
 ```
 Examples are illustrative. Columns unique; row arrays follow column order; types STRING, DECIMAL, INTEGER, BOOLEAN, DATE, TIMESTAMP; large integers may be strings; null preserved. Chart suggestion nullable. Messages store response variant, not rerun on reload. No raw SQL submission endpoint.
 
-## Errors
+## Error contract
+
+Application errors use `application/json` and an HTTP status matching the numeric `status` field. Clients should branch on the stable `code`; `message` is safe display text. `fieldErrors` is always an array and holds safe field names and messages where validation can identify a field. Parameter errors use the name declared in the HTTP binding, when present. Request bodies, rejected values, internal exception messages, credentials and stack traces are omitted.
+
 ```json
-{"status":409,"code":"SESSION_VERSION_CONFLICT","message":"Conversation changed; refresh and try again.","traceId":"abc123","fieldErrors":[]}
+{
+  "status": 400,
+  "code": "INVALID_REQUEST",
+  "message": "The request is invalid.",
+  "traceId": "62fb369b-a52a-4d28-a553-f1bf78369a11",
+  "fieldErrors": [{"field":"limit","message":"Invalid value."}]
+}
 ```
-400 INVALID_REQUEST, 401 UNAUTHENTICATED, 403 ACCESS_DENIED/SQL_POLICY_VIOLATION, 404 NOT_FOUND, 409 SESSION_VERSION_CONFLICT/PROCESSING/IDEMPOTENCY_CONFLICT, 429 RATE_LIMIT_EXCEEDED, 503 LLM_UNAVAILABLE, 504 QUERY_TIMEOUT. On accepted turn failure persist terminal outcome and version; client refetches conversation before retry. Return sanitized messages, no stack traces. CSV uses snapshot, no rerun, safe formula handling and quoted fields.
+
+Malformed JSON and invalid parameter types also use `INVALID_REQUEST`. They can have an empty `fieldErrors` array. CORS failures use `CORS_DENIED`; browsers enforce CORS and prevent a denied origin from reading the response.
+
+| HTTP status | Error code | Meaning |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | Input validation, parsing or binding failed |
+| 401 | `UNAUTHENTICATED`, `INVALID_CREDENTIALS` | Authentication required or credentials rejected |
+| 403 | `ACCESS_DENIED`, `CORS_DENIED`, `SQL_POLICY_VIOLATION` | Authorization, origin or SQL policy rejected the request |
+| 404 | `NOT_FOUND` | Route or resource unavailable |
+| 405 | `METHOD_NOT_ALLOWED` | Method unsupported. The response includes `Allow` when known. |
+| 406 | `NOT_ACCEPTABLE` | Response format unsupported |
+| 409 | `SESSION_VERSION_CONFLICT`, `PROCESSING`, `IDEMPOTENCY_CONFLICT` | Conversation state or request identifier conflict |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | Request content type unsupported |
+| 422 | `INVALID_INTENT` | Request syntax is valid but the query intent is invalid |
+| 429 | `RATE_LIMIT_EXCEEDED`, `PROVIDER_RATE_LIMITED` | Application or upstream provider throttled the request |
+| 500 | `INTERNAL_ERROR` | Unexpected application error |
+| 503 | `LLM_UNAVAILABLE`, `DATABASE_EXECUTION_FAILED` | Provider unavailable or database operation failed |
+| 504 | `QUERY_TIMEOUT` | Database query timed out |
+
+Other framework 4xx responses use `HTTP_ERROR` and preserve their HTTP status. Domain codes are defined now for later route implementations. In the planned conversation flow, an accepted terminal turn failure persists its outcome and advances the version before the client refetches. CSV export uses stored snapshots and quoted, formula-safe fields.

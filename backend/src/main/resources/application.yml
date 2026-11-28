@@ -4,7 +4,39 @@ spring:
   profiles:
     default: dev
 
+server:
+  error:
+    include-message: never
+    include-exception: false
+    include-stacktrace: never
+    include-binding-errors: never
+
+logging:
+  structured:
+    format:
+      console: logstash
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:false}
+  show-actuator: true
+  override-with-generic-response: false
+  remove-broken-reference-definitions: false
+
+querysense:
+  http:
+    cors:
+      allowed-origins: ${API_CORS_ALLOWED_ORIGINS:}
+      allow-credentials: ${API_CORS_ALLOW_CREDENTIALS:false}
+  health:
+    database-query-timeout-seconds: ${HEALTH_DB_QUERY_TIMEOUT_SECONDS:2}
+
 management:
+  health:
+    db:
+      enabled: false
   endpoints:
     web:
       exposure:
@@ -13,6 +45,8 @@ management:
         enabled: false
   endpoint:
     health:
+      probes:
+        enabled: true
       show-details: never
       show-components: never
 
@@ -29,6 +63,13 @@ spring:
       ddl-auto: none
     properties:
       hibernate.default_schema: app
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,appDatabase,analyticsDatabase
 
 querysense:
   database:

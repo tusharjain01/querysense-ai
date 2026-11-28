@@ -29,7 +29,7 @@ npm ci
 npm run dev
 ```
 
-Open [the local frontend](http://127.0.0.1:5173) and select **Check connection**. Expect **Backend is reachable**. Stop the API and check again to see the unavailable state. You can also run `curl -fsS http://127.0.0.1:8080/actuator/health` and expect `{"status":"UP"}` when the API is running.
+Open [the local frontend](http://127.0.0.1:5173) and select **Check connection**. Expect **Backend is reachable**. Stop the API and check again to see the unavailable state. You can also run `curl -fsS http://127.0.0.1:8080/actuator/health` and expect `"status":"UP"` when the API and database probes are healthy. Check `/actuator/health/liveness` for process health and `/actuator/health/readiness` for runtime database access. In the default development profile, open [Swagger UI](http://127.0.0.1:8080/swagger-ui.html). See the [API contract](docs/API_CONTRACT.md) for correlation headers, CORS and error responses.
 
 PostgreSQL and Redis publish loopback ports only. Compose checks their startup independently of Spring Boot. PostgreSQL readiness requires an authenticated query against the configured database, and Redis readiness requires a successful ping. PostgreSQL stores data in a named volume, and Redis uses append-only persistence in its own volume. Use `docker compose down` to stop the services and keep both volumes. PostgreSQL uses the password during initial volume setup. An existing volume retains its existing password.
 

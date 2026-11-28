@@ -1,2 +1,13 @@
 server:
   address: 127.0.0.1
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}
+
+querysense:
+  http:
+    cors:
+      allowed-origins: ${API_CORS_ALLOWED_ORIGINS:http://127.0.0.1:5173,http://localhost:5173}

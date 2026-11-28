@@ -2,7 +2,7 @@
 
 ## Current runtime
 
-One Spring Boot executable starts at `com.querysense.QuerySenseApplication`. Future feature packages sit below that root and share one deployable application. In development, the browser calls the exact `/actuator/health` route through Vite. Actuator exposes aggregate health, including PostgreSQL pool connectivity during normal startup. Spring uses the primary application pool for JPA and a qualified read-only JDBC pool for analytics. Separate Flyway initializers use each database owner to apply migrations. Compose also checks PostgreSQL and Redis. Redis has no application client yet.
+One Spring Boot executable starts at `com.querysense.QuerySenseApplication`. Future feature packages sit below that root and share one deployable application. In development, the browser calls the exact `/actuator/health` route through Vite. Actuator exposes aggregate, liveness, and readiness health. Readiness verifies runtime access to the application table and approved analytics view. HTTP requests have a correlation ID and a structured completion log. Centralized MVC advice maps application and framework errors to the public JSON contract. Spring uses the primary application pool for JPA and a qualified read-only JDBC pool for analytics. Separate Flyway initializers use each database owner to apply migrations. Compose also checks PostgreSQL and Redis. Redis has no application client yet.
 
 ## Target context
 ```mermaid

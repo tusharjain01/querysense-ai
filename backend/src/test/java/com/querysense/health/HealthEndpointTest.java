@@ -1,5 +1,6 @@
 package com.querysense.health;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,8 +21,11 @@ class HealthEndpointTest {
         var response = client.getForEntity("/actuator/health", String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        org.skyscreamer.jsonassert.JSONAssert.assertEquals(
-                "{\"status\":\"UP\"}", response.getBody(), true);
+        var body = new ObjectMapper().readTree(response.getBody());
+        assertThat(body.path("status").asText()).isEqualTo("UP");
+        assertThat(body.path("groups")).hasSize(2);
+        assertThat(body.has("components")).isFalse();
+        assertThat(body.has("details")).isFalse();
     }
 
     @Test
@@ -29,5 +33,11 @@ class HealthEndpointTest {
         var response = client.getForEntity("/actuator/env", String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void openApiIsDisabledOutsideDevelopmentByDefault() {
+        assertThat(client.getForEntity("/v3/api-docs", String.class).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
     }
 }

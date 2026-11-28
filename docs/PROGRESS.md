@@ -1,12 +1,12 @@
 # Implementation progress
 
-Updated after Phase 2 on 2026-11-28.
+Updated after Phase 3 on 2026-11-28.
 
 | Phase | Status | Verification evidence | Blockers |
 |---|---|---|---|
 | 1. Project initialization | VERIFIED | Backend and frontend builds, 13 automated tests, live HTTP smoke, PostgreSQL and Redis healthy | — |
 | 2. Database and synthetic data | VERIFIED | Review rerun: 5 backend unit/smoke tests, 4 PostgreSQL integration tests. Original verification also covered frontend and isolated Compose | — |
-| 3. Common backend infrastructure | NOT STARTED | — | — |
+| 3. Common backend infrastructure | VERIFIED | Clean backend build, 13 unit/HTTP/MockMvc tests and 5 PostgreSQL integration tests | — |
 | 4. Authentication and authorization | NOT STARTED | — | — |
 | 5. LLM integration | NOT STARTED | — | — |
 | 6. Schema and semantic layer | NOT STARTED | — | — |
@@ -58,3 +58,20 @@ Date / phase / changed files / decisions / commands and actual results / manual 
 - Runtime configuration validates separation from the configured migration username even with no migration password, and exposes validated per-pool acquisition timeouts. No dependency versions or Flyway migration checksums changed.
 - Seeding explicitly uses READ COMMITTED after the advisory lock. The integration suite verifies rollback after a late fixture failure and exactly one commit from two concurrent seed calls.
 - Re-ran `./mvnw clean verify` with the Docker Desktop socket overrides. Five unit/smoke tests and four PostgreSQL 17.12 integration tests passed with zero failures or skips. `sh -n infra/postgres/bootstrap.sh` passed.
+
+## Phase 3 report
+
+- **HTTP infrastructure** — `common/web` adds typed error codes, an immutable error envelope, centralized MVC advice and a sanitized servlet error fallback. Validation preserves safe field names and generic messages. The correlation filter emits structured request method, route template, status, duration and trace ID. It clears the logging context after each synchronous request.
+- **Browser and documentation configuration** — An exact-origin CORS allowlist applies to `/api/**`. Springdoc 2.10.1 generates the implemented endpoints and the reusable error schema, with OpenAPI and Swagger UI enabled by default in development. [Springdoc compatibility](https://springdoc.org/v2/faq.html)
+- **Health** — Aggregate and readiness health include lightweight queries against the migration-backed application table and analytics view using runtime credentials. Liveness stays independent of the database. Public details and components are hidden.
+- **Verification** — `./mvnw clean verify` with the Docker Desktop socket configuration built the executable JAR and passed 13 unit/HTTP/MockMvc tests plus 5 PostgreSQL Testcontainers tests, with zero failures, errors or skips. The new database integration test revokes and restores an analytics view grant and verifies readiness and liveness over HTTP.
+- **Manual check** — Start the stack using the [README](../README.md), call the health endpoints, inspect `X-Correlation-ID`, and open Swagger UI in the default local profile. See the [API contract](API_CONTRACT.md) for headers, CORS, and error codes.
+- **Scope** — Validation request fixtures are test-only. Business endpoints, authentication and LLM integration are scheduled separately. Redis health is checked by Compose.
+
+### Phase 3 engineering review
+
+- MVC advice preserves a directly declared exception HTTP status while omitting its reason. Method validation reports the public binding name where one is declared. MockMvc asserts both behaviors.
+- OpenAPI uses a same-origin server URL derived from the configured context path. A request-derived host is excluded from the specification, as verified in MockMvc.
+- PostgreSQL integration tests now withdraw read access from each probe relation independently. In each case readiness returns 503, liveness stays healthy, and readiness recovers after restoring the grant.
+- Updated the embedded Tomcat modules together from 10.1.55 to 10.1.62 under the existing Spring Boot parent. [Apache Tomcat security fixes](https://tomcat.apache.org/security-10)
+- Re-ran `./mvnw clean verify` with Docker Desktop socket overrides. All 13 unit/HTTP/MockMvc tests and 5 PostgreSQL integration tests passed with zero failures or skips. Both HTTP test contexts started Tomcat 10.1.62, and the executable JAR contains the matching core, WebSocket, and EL modules.

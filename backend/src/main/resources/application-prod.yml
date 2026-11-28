@@ -1,8 +1,3 @@
-logging:
-  structured:
-    format:
-      console: logstash
-
 querysense:
   database:
     migrate: ${DB_MIGRATE:false}

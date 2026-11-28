@@ -28,7 +28,7 @@ Read AGENTS.md and relevant specifications. Implement only requested phase, insp
 
 **Implementation outline.** Add the shared error contract, request validation and correlation IDs. Centralize mapping from exceptions to sanitized HTTP responses. Wire the exact frontend origin policy and generate OpenAPI for implemented routes.
 
-**Acceptance gate:** MockMvc tests for validation/errors and no internal details.
+**Acceptance gate:** MockMvc tests cover validation, sanitized errors, trace IDs, structured logs, CORS and OpenAPI. Real PostgreSQL HTTP tests verify that a failed readiness probe leaves liveness healthy.
 
 **Before advancing:** report files changed, actual verification commands/outcomes, code flow, decisions, limitations and manual steps. Update progress and API/architecture docs if contracts changed.
 

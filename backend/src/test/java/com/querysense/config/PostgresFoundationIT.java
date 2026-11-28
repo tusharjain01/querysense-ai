@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -34,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @Testcontainers
 class PostgresFoundationIT {
@@ -66,6 +68,31 @@ class PostgresFoundationIT {
         properties(registry, "app", APP_RUNTIME, APP_PASSWORD, APP_OWNER, APP_OWNER_PASSWORD);
         properties(registry, "analytics", ANALYTICS_READER, ANALYTICS_PASSWORD,
                 ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD);
+    }
+
+    @Test
+    void readinessChecksRuntimeGrantsWhileLivenessStaysUp(@Autowired TestRestTemplate client) {
+        assertRuntimeGrantRequired(client, ownerJdbc("app", APP_OWNER, APP_OWNER_PASSWORD),
+                "app.users", APP_RUNTIME);
+        assertRuntimeGrantRequired(client, ownerJdbc("analytics", ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD),
+                "analytics.orders", ANALYTICS_READER);
+    }
+
+    private void assertRuntimeGrantRequired(TestRestTemplate client, JdbcTemplate owner, String relation, String role) {
+        assertThat(client.getForEntity("/actuator/health/readiness", String.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        owner.execute("REVOKE SELECT ON " + relation + " FROM " + role);
+        try {
+            var readiness = client.getForEntity("/actuator/health/readiness", String.class);
+            assertThat(readiness.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+            assertThat(readiness.getBody()).isEqualTo("{\"status\":\"DOWN\"}");
+            assertThat(client.getForEntity("/actuator/health/liveness", String.class).getStatusCode())
+                    .isEqualTo(HttpStatus.OK);
+        } finally {
+            owner.execute("GRANT SELECT ON " + relation + " TO " + role);
+        }
+        assertThat(client.getForEntity("/actuator/health/readiness", String.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
     }
 
     @Test
