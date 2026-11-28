@@ -1,6 +1,8 @@
 package com.querysense.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.querysense.analytics.clarification.ClarificationResolution;
+import com.querysense.analytics.clarification.ClarificationService;
 import com.querysense.analytics.fixture.SyntheticDataGenerator;
 import com.querysense.analytics.intent.IntentAnalysis;
 import com.querysense.analytics.intent.IntentExtractionService;
@@ -121,6 +123,18 @@ class PostgresFoundationIT {
         assertThat(result.status()).isEqualTo(IntentAnalysis.Status.AMBIGUOUS);
         assertThat(result.intent().operation()).isNull();
         assertThat(result.ambiguities()).hasSize(1);
+    }
+
+    @Test
+    void completesClarificationThroughSpringStrategiesAndTheLiveSemanticCatalog(
+            @Autowired IntentExtractionService extraction, @Autowired ClarificationService clarification) {
+        String question = "Show analytics";
+        var initial = clarification.start(question, extraction.extract(question));
+        var list = clarification.select(initial, "operation:LIST");
+        var completed = clarification.select(list, "entity:orders");
+        assertThat(completed.status()).isEqualTo(ClarificationResolution.Status.COMPLETE);
+        assertThat(completed.requireCompleteIntent().entity()).isEqualTo("orders");
+        assertThat(completed.assumptions()).hasSize(1);
     }
 
     @Test

@@ -1,11 +1,24 @@
 package com.querysense.analytics.intent;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 
-final class IntentTimeResolver {
+public final class IntentTimeResolver {
+    private IntentTimeResolver() {}
+
+    public static TimeRange resolve(String kind, String start, String endExclusive, Integer days, ZoneId zone,
+                                    Instant receivedAt) {
+        try {
+            return resolve(new IntentProposal.Period(IntentProposal.PeriodKind.valueOf(kind), start, endExclusive, days),
+                    zone, receivedAt.atZone(zone).toLocalDate());
+        } catch (DateTimeException exception) {
+            throw new IllegalArgumentException("Invalid time range");
+        }
+    }
     static TimeRange resolve(IntentProposal.Period period, ZoneId zone, LocalDate today) {
         if (period == null) {
             return null;

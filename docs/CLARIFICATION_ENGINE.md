@@ -1,30 +1,29 @@
 # Clarification engine
 
-## Algorithm
-1. Load owned conversation and prior resolved intent (if refinement).
-2. Extract typed intent and semantic candidates using LlmGateway.
-3. Validate supported operation/entity/metric/filter/dimensions. Unsupported domain -> UNSUPPORTED_QUERY.
-4. Run Spring-managed AmbiguityDetector strategies against intent and registry. Merge model candidates only when supported by glossary. Deduplicate by field and ambiguity type.
-5. Prioritize metric/entity/grain, then time/comparison/filter. Ask one consequential question; generate stable option IDs mapped to typed patches. Persist pending question, candidates and version.
-6. Option answer resolves directly; free text deterministic match first then bounded model resolution. Validate option belongs to pending question and version. Apply patch only to targeted fields; rerun detectors.
-7. If complete, produce ResolvedIntent; record defaults and proceed. If maximum four clarification rounds reached, stop with unsupported/needs-rephrase outcome; no SQL execution.
+Phase 8 is an internal analytics flow. Give `ClarificationService.start` the original question and the validated Phase 7 `IntentAnalysis`. The result contains a partial intent and one question, a completed intent, or a terminal outcome. The service has no HTTP endpoint and performs no SQL generation or execution.
 
-## Detectors
-| Detector | Trigger | Example response |
-|---|---|---|
-| Metric | ranking without metric, sales with multiple meanings | Revenue, units sold or gross profit? |
-| Temporal | recent, lately | Last 7 days, last 30 days or last calendar month? |
-| Entity | multiple entity mappings | Customers or cities? |
-| Filter | vague threshold | What minimum price? |
-| Comparison | missing operands | Which periods or cities? |
-| Aggregation | average without grain | Per order or per month? |
-| Reference | unresolved pronoun | Which customers? |
-| Semantic | candidate business definitions conflict | Which definition do you mean? |
+## Decisions
 
-Defaults: limit 10 for ranking, max 100; omitted period means all time for compatible queries; explicitly vague timeframe requires clarification. Do not default consequential business metric. Empty filter means no filter. Last month uses previous calendar month [start,end), computed in Asia/Kolkata then converted to UTC. New independent question resets previous intent; refinement preserves fields. If unclear whether user changed topic, ask.
+Eight Spring-managed `AmbiguityDetector` strategies contribute metric, temporal, entity, filter, comparison, aggregation, semantic, and contextual-reference findings. Deterministic detectors catch missing required fields and recognizable phrases, while the semantic detector carries forward candidates from intent recognition. The engine deduplicates by field and asks one question in this order: operation, entity, metric, primary period, comparison period, dimension, filter, sort direction, then limit. An incomplete selection that has no supported options for a choice-only field ends as unsupported.
 
-## Example
-User: “Best products recently” -> RANKING/PRODUCT, metric/time unknown. Ask metric; option PRODUCT_REVENUE updates only metric. Ask period; option LAST_30_DAYS resolves period. SQL generation now allowed. Follow-up “Only Delhi, top 5” updates city filter and limit. If user selects stale option, return version conflict and fetch current state. If free text cannot resolve, offer same question with guidance. Never treat unresolved fields as defaults silently.
+The policy keeps supported choices tied to the approved catalog and checks each option against the current partial intent. Stable IDs use the field and the canonical choice, such as `metric:PRODUCT_REVENUE` or `time_range:LAST_MONTH`. An option is accepted only if it is present on the active question. Choosing an option makes no model call.
 
-## Classes
-AmbiguityDetector, MetricAmbiguityDetector, TemporalAmbiguityDetector, EntityAmbiguityDetector, FilterAmbiguityDetector, ComparisonAmbiguityDetector, SemanticAmbiguityDetector, ClarificationPolicy, ClarificationEngine, ClarificationResolver, IntentMergeService, ClarificationQuestion, ClarificationOption, ResolvedIntent. Test strategies individually and full multi-turn state. Measure clarification precision/recall and avoid needless questions.
+The only automatic default is `min(50, INTENT_MAX_RESULTS)` for an otherwise complete listing or ranking with no requested limit. The response includes an assumption with the field, applied value, and explanation. An explicit unresolved limit is asked about. The policy does not guess a metric, period, grouping, filter, or business scope.
+
+## Answers and revalidation
+
+Use `select(state, optionId)` for option buttons or `reply(state, text)` for free text. The engine checks option labels, whole-answer catalog synonyms, integer limits, symbolic periods, explicit date ranges, and canonical filters before calling the model. For example:
+
+- `last month` selects the matching period if available.
+- `2026-01-01 to 2026-02-01` means a start-inclusive and end-exclusive date range in the business timezone.
+- `customers.city EQ "Pune"` supplies a typed filter. In the canonical syntax, `IN` requires a JSON array and other operators require a scalar. A complementary numeric bound can narrow an existing filter when the bounds do not cross or exclude their shared endpoint.
+
+A free-text submission is limited to 500 characters. When local matching is insufficient, the engine invokes the gateway at most once for that submission, using the versioned clarification prompt and active field. Provider resilience settings still bound transport retries. The structured answer can propose only one change. The engine rejects extra fields, invalid or conflicting changes, and options absent from the question. An accepted patch merges into the existing intent and goes through the Phase 7 validator. A rejected patch preserves the prior intent. Model outages, throttling, and timeouts report `PROVIDER_UNAVAILABLE` and also count toward the submission cap.
+
+`CLARIFICATION_MAX_ROUNDS` defaults to four and can be set from one through four. Each submission counts, including invalid and conflicting answers. The final permitted answer can complete the intent. If ambiguity remains, the engine returns `EXHAUSTED`. Only `COMPLETE` exposes a validated intent through `requireCompleteIntent()`.
+
+## Boundaries and verification
+
+Recognized contextual references such as “same period” ask the user to name the referent explicitly. This phase has no conversation history or persisted round state. Callers must carry forward the latest server-generated state. Durable versioning and replay protection belong to the next phase. The mock fallback returns no patch, and real free-text accuracy depends on the configured provider.
+
+Run `./mvnw clean verify` from `backend/` with Java 21 and Docker. Detector and policy tests exercise each strategy and decision. Multi-turn tests cover local and model-assisted answers, conflicts, unsupported requests, preserved fields, and round exhaustion. The PostgreSQL integration suite exercises Spring wiring, the real semantic catalog, and the deterministic gateway.

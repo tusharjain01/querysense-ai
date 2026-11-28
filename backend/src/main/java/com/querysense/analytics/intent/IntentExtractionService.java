@@ -1,5 +1,8 @@
 package com.querysense.analytics.intent;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.DecimalNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 import com.querysense.analytics.semantic.AnalyticsSchema.Column;
 import com.querysense.analytics.semantic.AnalyticsSchema.Table;
 import com.querysense.analytics.semantic.SchemaRegistryService;
@@ -51,6 +54,21 @@ public class IntentExtractionService {
             }
             throw exception;
         }
+    }
+
+    /** Reuses the extraction validator after an internal, typed intent patch. */
+    public IntentAnalysis revalidate(QueryIntent intent, List<AmbiguityCandidate> pending) {
+        var filters = intent.filters().stream().map(filter -> new IntentProposal.Filter(
+                filter.column().table() + "." + filter.column().column(), filter.operator(),
+                filter.values().stream().<JsonNode>map(value -> switch (value) {
+                    case QueryFilter.Text text -> TextNode.valueOf(text.value());
+                    case QueryFilter.Number number -> DecimalNode.valueOf(number.value());
+                }).toList())).toList();
+        var proposal = new IntentProposal(true, intent.operation(), intent.entity(), intent.metric(),
+                intent.dimensions(), filters, null, null, intent.sortDirection(), intent.limit(),
+                pending.stream().map(candidate -> new IntentProposal.Ambiguity(candidate.field(), candidate.candidates()))
+                        .toList());
+        return validator.validateResolved(proposal, List.of(), intent.timeRange(), intent.comparisonTimeRange());
     }
 
     private String context(List<SynonymMatch> matches) {

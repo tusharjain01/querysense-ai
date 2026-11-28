@@ -38,6 +38,8 @@ querysense:
     business-timezone: ${BUSINESS_TIMEZONE:}
   intent:
     max-results: ${INTENT_MAX_RESULTS:100}
+  clarification:
+    max-rounds: ${CLARIFICATION_MAX_ROUNDS:4}
   llm:
     provider: ${LLM_PROVIDER:mock}
     timeout: ${LLM_REQUEST_TIMEOUT:PT10S}

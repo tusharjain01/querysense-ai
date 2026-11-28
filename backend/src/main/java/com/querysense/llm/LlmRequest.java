@@ -20,7 +20,8 @@ public record LlmRequest(Template template, String userInput, String trustedCont
 
     public enum Template {
         PROVIDER_CHECK_V1("provider-check-v1"),
-        INTENT_EXTRACTION_V1("intent-extraction-v1");
+        INTENT_EXTRACTION_V1("intent-extraction-v1"),
+        CLARIFICATION_RESOLUTION_V1("clarification-resolution-v1");
 
         private final String resourceName;
 

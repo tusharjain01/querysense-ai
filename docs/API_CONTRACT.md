@@ -77,6 +77,10 @@ Phase 7 defines an internal JSON contract consumed by the backend. There is no i
 - `AMBIGUOUS` carries a partial intent and a list of entries such as `{"field":"METRIC","candidates":["REVENUE","UNITS_SOLD"]}`. Candidate values are canonical IDs or supported enums. Metric candidates must match the selected entity and dimensions. An empty candidate list means clarification is needed without a fixed choice. `UNSUPPORTED` has a null intent, an empty ambiguity list, and a stable reason such as `UNKNOWN_METRIC` or `INCOMPATIBLE_SELECTION`.
 - Invalid model JSON, contradictory fields, invalid typed values, and out-of-bounds limits produce the domain error `INVALID_INTENT` (HTTP 422 if surfaced by the API). Provider availability and rate-limit failures retain their existing domain errors. No SQL is generated or executed.
 
+## Clarification result
+
+Phase 8 uses an internal continuation contract. A result has `status` (`QUESTION`, `COMPLETE`, `UNSUPPORTED`, or `EXHAUSTED`), `intent`, `question`, `ambiguities`, `assumptions`, `rounds`, and optional `issue`. For `QUESTION`, the partial intent is accompanied by one question with a field, text, and zero or more options. Each option has a stable `id` and a display `label`. For example, `{"id":"metric:REVENUE","label":"Revenue"}` can be selected without inference. Failed answers can report `INVALID_ANSWER`, `CONFLICTING_ANSWER`, or `PROVIDER_UNAVAILABLE` and preserve the prior intent. The engine only releases a completed intent when no ambiguities remain. See the [clarification engine guide](CLARIFICATION_ENGINE.md).
+
 ## Planned business API
 
 Business routes use `/api/v1` and JSON UTF-8. Success payloads are route-specific. UUIDs are strings, timestamps use ISO-8601 UTC, and decimal result values use strings to preserve precision. These routes will use the implemented bearer authentication boundary. Private resources require ownership (404 for non-owned resources). Pagination defaults to page 0, size 20, maximum 100, with stable sorting by creation time and ID.

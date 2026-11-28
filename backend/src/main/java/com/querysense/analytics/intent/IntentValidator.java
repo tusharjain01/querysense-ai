@@ -47,27 +47,6 @@ final class IntentValidator {
         if (!proposal.supported()) {
             return unsupported(OUT_OF_SCOPE);
         }
-        var operation = proposal.operation();
-        var entity = identifier(proposal.entity());
-        var metric = identifier(proposal.metric());
-        var dimensions = items(proposal.dimensions());
-        var filters = items(proposal.filters());
-        require(new HashSet<>(dimensions).size() == dimensions.size());
-        require(proposal.limit() == null || (proposal.limit() >= 1 && proposal.limit() <= maxResults));
-
-        if (entity != null && !registry.schema().tables().containsKey(entity)) {
-            return unsupported(UNKNOWN_ENTITY);
-        }
-        if (metric != null && !registry.metrics().containsKey(metric)) {
-            return unsupported(UNKNOWN_METRIC);
-        }
-        if (!registry.dimensions().keySet().containsAll(dimensions)) {
-            return unsupported(UNKNOWN_DIMENSION);
-        }
-        if (operation != QueryOperation.COMPARISON && operation != null && proposal.comparisonTimeRange() != null) {
-            return unsupported(INCOMPATIBLE_SELECTION);
-        }
-
         TimeRange period;
         TimeRange comparison;
         var zone = registry.businessTimezone();
@@ -78,9 +57,39 @@ final class IntentValidator {
         } catch (DateTimeException | IllegalArgumentException exception) {
             throw invalid();
         }
+        return validateResolved(proposal, matches, period, comparison);
+    }
+
+    IntentAnalysis validateResolved(IntentProposal proposal, List<SynonymMatch> matches,
+                                    TimeRange period, TimeRange comparison) {
+        require(proposal != null && beanValidator.validate(proposal).isEmpty());
+        if (!proposal.supported()) {
+            return unsupported(OUT_OF_SCOPE);
+        }
+        var operation = proposal.operation();
+        var entity = identifier(proposal.entity());
+        var metric = identifier(proposal.metric());
+        var dimensions = items(proposal.dimensions());
+        var filters = items(proposal.filters());
+        require(new HashSet<>(dimensions).size() == dimensions.size());
+        require(proposal.limit() == null || (proposal.limit() >= 1 && proposal.limit() <= maxResults));
+        if (entity != null && !registry.schema().tables().containsKey(entity)) {
+            return unsupported(UNKNOWN_ENTITY);
+        }
+        if (metric != null && !registry.metrics().containsKey(metric)) {
+            return unsupported(UNKNOWN_METRIC);
+        }
+        if (!registry.dimensions().keySet().containsAll(dimensions)) {
+            return unsupported(UNKNOWN_DIMENSION);
+        }
+        if (operation != QueryOperation.COMPARISON && operation != null && comparison != null) {
+            return unsupported(INCOMPATIBLE_SELECTION);
+        }
         require(period == null || !period.equals(comparison));
 
         var ambiguities = readAmbiguities(proposal, entity, metric);
+        require(period == null || !ambiguities.containsKey(TIME_RANGE));
+        require(comparison == null || !ambiguities.containsKey(COMPARISON_TIME_RANGE));
         if (operation != null && operation != QueryOperation.RANKING
                 && (proposal.sortDirection() != null || ambiguities.containsKey(SORT_DIRECTION))) {
             return unsupported(INCOMPATIBLE_SELECTION);

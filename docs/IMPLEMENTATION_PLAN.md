@@ -84,6 +84,8 @@ Read AGENTS.md and relevant specifications. Implement only requested phase, insp
 
 **Acceptance gate:** Unit and multi-turn tests proving no resolved capability for incomplete intent.
 
+**Implemented.** Eight Spring-managed detectors feed a one-question policy. Stable options, bounded free-text fallback, field-scoped merging, revalidation, and visible defaults are documented in the [clarification engine guide](CLARIFICATION_ENGINE.md).
+
 **Before advancing:** report files changed, actual verification commands/outcomes, code flow, decisions, limitations and manual steps. Update progress and API/architecture docs if contracts changed.
 
 ## Phase 9 — Conversation management
