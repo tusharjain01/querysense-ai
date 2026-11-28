@@ -1,13 +1,13 @@
 # Implementation progress
 
-Updated after Phase 3 on 2026-11-28.
+Updated after Phase 4 on 2026-11-28.
 
 | Phase | Status | Verification evidence | Blockers |
 |---|---|---|---|
 | 1. Project initialization | VERIFIED | Backend and frontend builds, 13 automated tests, live HTTP smoke, PostgreSQL and Redis healthy | — |
 | 2. Database and synthetic data | VERIFIED | Review rerun: 5 backend unit/smoke tests, 4 PostgreSQL integration tests. Original verification also covered frontend and isolated Compose | — |
 | 3. Common backend infrastructure | VERIFIED | Clean backend build, 13 unit/HTTP/MockMvc tests and 5 PostgreSQL integration tests | — |
-| 4. Authentication and authorization | NOT STARTED | — | — |
+| 4. Authentication and authorization | VERIFIED | Review rerun: 25 backend tests, 18 frontend tests and clean builds. Initial verification also covered proxied live auth | — |
 | 5. LLM integration | NOT STARTED | — | — |
 | 6. Schema and semantic layer | NOT STARTED | — | — |
 | 7. Intent recognition | NOT STARTED | — | — |
@@ -75,3 +75,21 @@ Date / phase / changed files / decisions / commands and actual results / manual 
 - PostgreSQL integration tests now withdraw read access from each probe relation independently. In each case readiness returns 503, liveness stays healthy, and readiness recovers after restoring the grant.
 - Updated the embedded Tomcat modules together from 10.1.55 to 10.1.62 under the existing Spring Boot parent. [Apache Tomcat security fixes](https://tomcat.apache.org/security-10)
 - Re-ran `./mvnw clean verify` with Docker Desktop socket overrides. All 13 unit/HTTP/MockMvc tests and 5 PostgreSQL integration tests passed with zero failures or skips. Both HTTP test contexts started Tomcat 10.1.62, and the executable JAR contains the matching core, WebSocket, and EL modules.
+
+## Phase 4 report
+
+- **Backend** — The `auth` package adds registration, login, refresh, logout, current-user and CSRF endpoints. BCrypt protects passwords. Spring Security validates short-lived bearer JWTs and requires a masked CSRF header for cookie-based auth actions. Refresh values are random, hashed at rest and rotated under a shared user-row lock. Replayed tokens revoke their family.
+- **Database** — App migration V2 adds an atomic fixed-window login counter per client address. An indexed periodic cleanup removes expired windows. No analytics schema changes were needed.
+- **Frontend** — `features/auth` adds responsive forms, protected account routing, profile loading and logout. React Hook Form and Zod validate input. Zustand stores access tokens in memory. Separate Axios clients handle cookie and bearer operations, with one refresh per tab and at most one retry per protected request.
+- **Backend verification** — `./mvnw clean verify` with Docker Desktop socket overrides passed 14 unit/HTTP/MockMvc tests and 9 PostgreSQL Testcontainers tests. Tests covered JWT expiry/issuer/signature, duplicate registration, the CSRF header and cookie, bearer authorization, token rotation/replay, concurrent refresh, secure cookie attributes, logout, and throttling.
+- **Frontend verification** — Clean `npm ci`, formatting, lint, typecheck, 17 Vitest tests and the production build passed. `npm audit` reported zero vulnerabilities. DOM tests covered forms and protected routes. Axios adapter tests covered concurrent 401s and expired refresh handling.
+- **Live smoke** — The packaged API behind the Vite proxy passed registration, login, profile, CSRF rejection, refresh rotation and logout using an HTTP cookie jar and disposable Compose database. The test verified that the generated password, JWT signing key, access tokens and refresh values did not appear in application logs.
+- **Manual check** — Follow the [browser verification guide](../README.md#verify-authentication-in-the-browser). The [API contract](API_CONTRACT.md#authentication-api) describes the protocol and configuration.
+- **Limitations** — A valid access JWT can outlive logout until its short expiry. Concurrent refresh from separate browser tabs can trigger replay protection. A production proxy needs a trusted client-address policy. Live smoke exercised HTTP and cookie handling; browser interaction was covered by DOM tests.
+
+### Phase 4 engineering review
+
+- CSRF and refresh cookies use the configured servlet context plus the auth route prefix. A controller regression test verifies clearing a cookie under a non-root context.
+- Refresh lifecycle timestamps use PostgreSQL’s microsecond precision. Replacement revocation times are clamped to the corresponding row’s creation time. An integration test verifies that an expired refresh produces no successor.
+- The Axios request interceptor rechecks the original session generation immediately before sending a retry. An adapter test changes the session after a retry is queued and verifies that the stale request is canceled.
+- `./mvnw clean verify` passed 15 unit/HTTP/MockMvc tests and 10 PostgreSQL integration tests with zero failures or skips. Frontend formatting, lint, typecheck, all 18 tests, and the production build passed. `npm audit` reported zero findings. No migration or dependency versions changed.

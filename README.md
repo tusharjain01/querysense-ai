@@ -6,7 +6,7 @@ QuerySense AI is a Text-to-SQL portfolio project for synthetic e-commerce analyt
 
 Use Java 21, Docker with Compose, and Node 24 LTS. The frontend also accepts Node 22.13+ within the 22.x line and Node 26. The backend includes the Maven Wrapper.
 
-From the repository root, create `.env` from `.env.example` on first setup and fill in `POSTGRES_PASSWORD` and the four database role passwords with distinct local-only values. Use shell-compatible assignments in this file. Run these commands from the repository root.
+From the repository root, create `.env` from `.env.example` on first setup and fill in `POSTGRES_PASSWORD` and the four database role passwords with distinct local-only values. Generate the backend-only `AUTH_JWT_SECRET` with `openssl rand -base64 32` and set it in the ignored `.env`. Use shell-compatible assignments in this file. Run these commands from the repository root.
 
 ```sh
 set -a
@@ -32,6 +32,10 @@ npm run dev
 Open [the local frontend](http://127.0.0.1:5173) and select **Check connection**. Expect **Backend is reachable**. Stop the API and check again to see the unavailable state. You can also run `curl -fsS http://127.0.0.1:8080/actuator/health` and expect `"status":"UP"` when the API and database probes are healthy. Check `/actuator/health/liveness` for process health and `/actuator/health/readiness` for runtime database access. In the default development profile, open [Swagger UI](http://127.0.0.1:8080/swagger-ui.html). See the [API contract](docs/API_CONTRACT.md) for correlation headers, CORS and error responses.
 
 PostgreSQL and Redis publish loopback ports only. Compose checks their startup independently of Spring Boot. PostgreSQL readiness requires an authenticated query against the configured database, and Redis readiness requires a successful ping. PostgreSQL stores data in a named volume, and Redis uses append-only persistence in its own volume. Use `docker compose down` to stop the services and keep both volumes. PostgreSQL uses the password during initial volume setup. An existing volume retains its existing password.
+
+## Verify authentication in the browser
+
+With both apps running, open [the registration page](http://127.0.0.1:5173/register), create a synthetic account, then sign in. The protected `/account` route loads the current profile. Reload the page to exercise refresh-cookie rotation, then select **Sign out** and confirm that revisiting `/account` redirects to sign-in. The frontend uses the Vite same-origin proxy. Production must use HTTPS and a backend-only signing key. See the [authentication API contract](docs/API_CONTRACT.md#authentication-api).
 
 ## Synthetic data
 
@@ -63,7 +67,7 @@ cd backend
 ./mvnw verify
 ```
 
-Maven `test` runs the HTTP smoke tests without Docker. Maven `verify` additionally runs PostgreSQL Testcontainers using Docker. On macOS Docker Desktop, if the default socket is unavailable, run `DOCKER_HOST=unix://$HOME/.docker/run/docker.sock TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock ./mvnw verify`.
+Maven `test` runs the unit tests and HTTP smoke tests without Docker. Maven `verify` additionally runs PostgreSQL Testcontainers using Docker. On macOS Docker Desktop, if the default socket is unavailable, run `DOCKER_HOST=unix://$HOME/.docker/run/docker.sock TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock ./mvnw verify`.
 
 ```sh
 cd frontend

@@ -1,0 +1,5 @@
+querysense:
+  auth:
+    jwt-secret: dGVzdC1vbmx5LWp3dC1zaWduaW5nLWtleS0zMi1ieXRlcy1taW5pbXVt
+server:
+  address: 127.0.0.1

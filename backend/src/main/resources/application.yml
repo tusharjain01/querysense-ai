@@ -26,6 +26,14 @@ springdoc:
   remove-broken-reference-definitions: false
 
 querysense:
+  auth:
+    jwt-secret: ${AUTH_JWT_SECRET:}
+    issuer: ${AUTH_JWT_ISSUER:querysense}
+    access-ttl: ${AUTH_ACCESS_TTL:PT5M}
+    refresh-ttl: ${AUTH_REFRESH_TTL:P7D}
+    secure-cookies: ${AUTH_SECURE_COOKIES:true}
+    login-attempts: ${AUTH_LOGIN_ATTEMPTS:8}
+    login-window: ${AUTH_LOGIN_WINDOW:PT1M}
   http:
     cors:
       allowed-origins: ${API_CORS_ALLOWED_ORIGINS:}

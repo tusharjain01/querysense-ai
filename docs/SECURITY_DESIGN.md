@@ -12,3 +12,11 @@ Threats: prompt injection, hallucinated SQL, destructive statements, data exfilt
 
 ## Verification
 Test direct role connections, prohibited SQL through mocked provider, nested AST bypasses, aliases, invalid placeholders, unauthorized conversations/query IDs, replay/version conflicts, expired/rotated tokens, CSRF, XSS text rendering, formula injection, timeout and rate limit. Audit dependency vulnerabilities. No production-security guarantee; MVP uses synthetic data and limited SQL grammar. Public deployment requires TLS, secret management, abuse controls and review.
+
+## Implemented authentication boundary
+
+The Spring Security chain requires a bearer JWT for private API routes. HS256 signature, issuer, audience, subject shape and expiry are verified. Passwords use BCrypt with work factor 12 and a 72-byte limit. Refresh values contain 256 random bits and are stored as SHA-256 digests. Rotation and logout take the same PostgreSQL user-row lock so concurrent attempts cannot create two valid successors. The client receives the new cookie only after the transaction commits.
+
+Cookie-changing auth requests need the masked Spring CSRF header and its corresponding HttpOnly cookie. Both cookies are host-only and SameSite=Strict. Secure is required in the production profile. CORS restricts configured browser origins independently of bearer authorization. Auth responses are non-cacheable, and application request logs omit bodies, cookies, headers and raw paths.
+
+The fixed login window uses an atomic database counter per servlet remote address. Deployment behind a reverse proxy needs a trusted address policy. There is no distributed browser-tab coordination for refresh, and access JWTs issued before logout can remain valid until expiry. [Authentication API](API_CONTRACT.md#authentication-api)

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { checkBackend } from './health'
 
@@ -22,6 +23,17 @@ export function ConnectivityPage() {
       <h1 className="mb-6 text-4xl font-bold tracking-tight sm:text-5xl">
         QuerySense AI
       </h1>
+      <nav
+        aria-label="Account"
+        className="mb-5 flex gap-4 text-sm font-medium text-primary"
+      >
+        <Link className="underline" to="/account">
+          Your account
+        </Link>
+        <Link className="underline" to="/register">
+          Create an account
+        </Link>
+      </nav>
       <section
         className="rounded-xl border border-border bg-card p-6"
         aria-labelledby="connection-heading"

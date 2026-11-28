@@ -45,7 +45,7 @@ class CorsConfiguration {
         var policy = new org.springframework.web.cors.CorsConfiguration();
         policy.setAllowedOrigins(settings.allowedOrigins());
         policy.setAllowedMethods(List.of("GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"));
-        policy.setAllowedHeaders(List.of("Accept", "Authorization", "Content-Type", RequestCorrelationFilter.HEADER));
+        policy.setAllowedHeaders(List.of("Accept", "Authorization", "Content-Type", "X-XSRF-TOKEN", RequestCorrelationFilter.HEADER));
         policy.setExposedHeaders(List.of(RequestCorrelationFilter.HEADER, "Retry-After"));
         policy.setAllowCredentials(settings.allowCredentials());
         policy.setMaxAge(600L);

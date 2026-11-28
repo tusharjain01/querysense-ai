@@ -16,6 +16,7 @@ All primary keys are UUIDs supplied by the application. Times use `timestamptz`.
 | `app.messages` | Conversation FK, turn ID, role, content, optional response type and creation time |
 | `app.query_history` | Conversation FK, unique client message ID per conversation, request hash, status, JSONB intent, parameters, result, assumptions and metrics, optional SQL template |
 | `app.audit_events` | Nullable user FK, action, resource, outcome, trace ID and creation time. The runtime can insert and read events. |
+| `app.login_rate_limits` | Client IP primary key, attempt count, fixed-window expiration, and expiry index. Spring deletes expired windows periodically. |
 
 Conversation indexes support owner-scoped listing and lease lookup. Message and query-history indexes support stable chronological retrieval. Token indexes support family and expiration lookups. Audit indexes support user/time and trace lookup. User IDs, optimistic versions and client message IDs support future authorization and idempotency logic. This phase creates their storage and constraints.
 

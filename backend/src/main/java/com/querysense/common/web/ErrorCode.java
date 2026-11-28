@@ -7,6 +7,8 @@ public enum ErrorCode {
     INVALID_REQUEST(HttpStatus.BAD_REQUEST, "The request is invalid."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "Authentication is required."),
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "The credentials are invalid."),
+    CSRF_INVALID(HttpStatus.FORBIDDEN, "The request security token is missing or invalid."),
+    ACCOUNT_EXISTS(HttpStatus.CONFLICT, "An account already exists for this email address."),
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "Access is denied."),
     CORS_DENIED(HttpStatus.FORBIDDEN, "The cross-origin request is not allowed."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "The requested resource was not found."),

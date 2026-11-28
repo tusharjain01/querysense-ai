@@ -20,6 +20,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -48,6 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "querysense.http.cors.allowed-origins=https://frontend.example"
 })
 @AutoConfigureMockMvc
+@WithMockUser
 @ActiveProfiles({"test", "smoke"})
 @Import(ApiInfrastructureTest.TestRoutes.class)
 @ExtendWith(OutputCaptureExtension.class)
@@ -111,7 +113,7 @@ class ApiInfrastructureTest {
     @Test
     void logsOnlySafeMetadataAndReplacesInvalidCorrelationIds(CapturedOutput output) throws Exception {
         var result = mvc.perform(get(PATH + "/failure/" + SECRET).queryParam("token", SECRET)
-                        .header("Authorization", "Bearer " + SECRET)
+                        .header("X-Untrusted-Header", SECRET)
                         .header(RequestCorrelationFilter.HEADER, SECRET))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))

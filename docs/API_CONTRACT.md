@@ -8,17 +8,33 @@
 - The API returns `X-Correlation-ID`. Clients may supply a UUID in the same header. A valid UUID is normalized to lowercase. When the header is absent or invalid, the server generates one. The error body uses the same value in `traceId`.
 - CORS covers `/api/**` and uses exact origins from the comma-separated `API_CORS_ALLOWED_ORIGINS`. Development defaults allow the local Vite origins on port 5173. Other profiles default to an empty allowlist. `API_CORS_ALLOW_CREDENTIALS` defaults to false. Allowed browser origins can read `X-Correlation-ID`. An origin denied by CORS receives no allow-origin header.
 
+## Authentication API
+
+All routes below use `/api/v1/auth`. JSON credentials have the shape `{"email":"person@example.invalid","password":"..."}`. Use a valid email of at most 254 characters. Registration requires at least 12 characters and at most 72 UTF-8 bytes for bcrypt. The service normalizes email case and rejects duplicates with `ACCOUNT_EXISTS` (409).
+
+| Method | Route | Result |
+|---|---|---|
+| GET | `/csrf` | 200 with `{"token":"..."}` and a cookie containing the expected CSRF token |
+| POST | `/register` | 201 with `{id,email}` |
+| POST | `/login` | 200 with `{accessToken,expiresIn,user:{id,email}}` and a refresh cookie |
+| POST | `/refresh` | 200 with a new access token and rotated refresh cookie |
+| POST | `/logout` | 204, revokes the cookie’s refresh family when found and clears the cookie |
+| GET | `/me` | 200 with `{id,email}` for the enabled bearer-token subject |
+
+1. Fetch `/csrf` with credentials and send its masked token in `X-XSRF-TOKEN` on every auth POST. The server compares it with the cookie through Spring Security. A missing or invalid header or cookie returns `CSRF_INVALID` (403). Same-origin deployment is the default. Credentialed direct browser calls need an explicit CORS allowlist and credential opt-in. Cookies use `SameSite=Strict`, so direct browser calls also need a same-site deployment.
+2. After login send the access JWT in `Authorization: Bearer <token>`. `expiresIn` is in seconds (default 300). Unauthenticated protected requests return `UNAUTHENTICATED` and a bearer challenge. Login failures for unknown users, wrong passwords, and disabled accounts use `INVALID_CREDENTIALS`.
+3. Refresh uses the opaque cookie. It replaces the old token atomically and keeps the family’s original expiration (default seven days). Reuse of a rotated token revokes the family. Rejected refreshes return 401 and clear the cookie. Logout uses the cookie and CSRF header, even if the access JWT is expired. A previously issued access JWT can remain valid until its short expiry.
+4. Cookie writes are host-only, `HttpOnly`, `SameSite=Strict`, and scoped to `/api/v1/auth` under the configured servlet context. Secure cookies are required in production. The local development profile defaults to HTTP-compatible cookies. Authentication responses are marked `no-store`. Password and refresh-token hashes stay in PostgreSQL.
+5. A login address can attempt up to eight requests per one-minute window by default. The atomic counter is shared through PostgreSQL. A blocked request returns `RATE_LIMIT_EXCEEDED` (429) and `Retry-After` in seconds. The source is the servlet remote address. Behind a proxy it represents the proxy unless trusted forwarding is configured.
+
+The frontend keeps access tokens in memory and tries the refresh cookie when entering auth pages after a reload. A protected Axios request that returns 401 can be retried once while its original session remains active. A session change cancels a queued retry before dispatch. Concurrent 401s share one refresh per tab. Concurrent refreshes from separate tabs can trigger the server’s reuse defense and require sign-in again.
+
 ## Planned business API
 
-Business routes use `/api/v1` and JSON UTF-8. Success payloads are route-specific. UUIDs are strings, timestamps use ISO-8601 UTC, and decimal result values use strings to preserve precision. Planned authentication uses bearer JWT except registration/login/refresh. Refresh cookies are HttpOnly, SameSite and Secure in HTTPS, with CSRF/origin checks. Private resources require ownership (404 for non-owned resources). Pagination defaults to page 0, size 20, maximum 100, with stable sorting by creation time and ID.
+Business routes use `/api/v1` and JSON UTF-8. Success payloads are route-specific. UUIDs are strings, timestamps use ISO-8601 UTC, and decimal result values use strings to preserve precision. These routes will use the implemented bearer authentication boundary. Private resources require ownership (404 for non-owned resources). Pagination defaults to page 0, size 20, maximum 100, with stable sorting by creation time and ID.
 
 | Method | Path | Result |
 |---|---|---|
-| POST | /auth/register | 201 user profile |
-| POST | /auth/login | 200 accessToken + expiresIn + user; refresh cookie |
-| POST | /auth/refresh | 200 rotated accessToken and cookie |
-| POST | /auth/logout | 204 revoke family and clear cookie |
-| GET | /auth/me | 200 user profile |
 | POST | /conversations | 201 id,title,version,status |
 | GET | /conversations | paginated list; optional search |
 | GET | /conversations/{id} | metadata/current state |
@@ -34,7 +50,7 @@ Business routes use `/api/v1` and JSON UTF-8. Success payloads are route-specifi
 | GET | /schema/metrics | metric definitions |
 | GET | /schema/dimensions | dimensions |
 
-Registration/login body email,password; enforce documented length/rate limits. Conversation create optional title; server defaults title. PATCH body title,expectedVersion.
+Conversation create optional title; server defaults title. PATCH body title,expectedVersion.
 
 ## Message request (one of three variants)
 ```json
@@ -80,11 +96,11 @@ Malformed JSON and invalid parameter types also use `INVALID_REQUEST`. They can 
 |---|---|---|
 | 400 | `INVALID_REQUEST` | Input validation, parsing or binding failed |
 | 401 | `UNAUTHENTICATED`, `INVALID_CREDENTIALS` | Authentication required or credentials rejected |
-| 403 | `ACCESS_DENIED`, `CORS_DENIED`, `SQL_POLICY_VIOLATION` | Authorization, origin or SQL policy rejected the request |
+| 403 | `ACCESS_DENIED`, `CORS_DENIED`, `CSRF_INVALID`, `SQL_POLICY_VIOLATION` | Authorization, origin or SQL policy rejected the request |
 | 404 | `NOT_FOUND` | Route or resource unavailable |
 | 405 | `METHOD_NOT_ALLOWED` | Method unsupported. The response includes `Allow` when known. |
 | 406 | `NOT_ACCEPTABLE` | Response format unsupported |
-| 409 | `SESSION_VERSION_CONFLICT`, `PROCESSING`, `IDEMPOTENCY_CONFLICT` | Conversation state or request identifier conflict |
+| 409 | `ACCOUNT_EXISTS`, `SESSION_VERSION_CONFLICT`, `PROCESSING`, `IDEMPOTENCY_CONFLICT` | Duplicate account, conversation state or request identifier conflict |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Request content type unsupported |
 | 422 | `INVALID_INTENT` | Request syntax is valid but the query intent is invalid |
 | 429 | `RATE_LIMIT_EXCEEDED`, `PROVIDER_RATE_LIMITED` | Application or upstream provider throttled the request |

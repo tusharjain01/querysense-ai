@@ -36,9 +36,9 @@ Read AGENTS.md and relevant specifications. Implement only requested phase, insp
 
 **Codex instruction:** Register/login/refresh/logout/me, password hash, JWT, rotation, rate limits, ownership; frontend forms/protected routes/refresh handling.
 
-**Implementation outline.** Keep credentials and refresh-token family state in app metadata. Hash passwords, rotate refresh tokens transactionally, and apply rate limits to authentication routes. Define ownership checks and test the refresh cookie and its CSRF defenses.
+**Implementation outline.** Keep credentials and refresh-token family state in app metadata. Hash passwords, rotate refresh tokens transactionally, and apply rate limits to authentication routes. Bind the current-user route to the validated JWT subject. Verify request CSRF, cookie flags, refresh-family reuse, and the login limit. Conversation ownership checks will accompany the conversation routes.
 
-**Acceptance gate:** Tests for login, expiry, rotation/reuse, CSRF and protected UI.
+**Acceptance gate:** Tests for registration and login, JWT expiry, refresh rotation/reuse, CSRF, login throttling, frontend form validation, single-flight refresh and protected UI.
 
 **Before advancing:** report files changed, actual verification commands/outcomes, code flow, decisions, limitations and manual steps. Update progress and API/architecture docs if contracts changed.
 

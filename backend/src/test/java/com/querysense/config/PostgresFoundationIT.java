@@ -1,7 +1,9 @@
 package com.querysense.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.querysense.analytics.fixture.SyntheticDataGenerator;
 import com.querysense.analytics.fixture.SyntheticDataGenerator.Settings;
+import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.sql.DriverManager;
@@ -15,9 +17,12 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -26,6 +31,9 @@ import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -35,9 +43,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @Testcontainers
 class PostgresFoundationIT {
     private static final String APP_OWNER = "querysense_app_owner";
@@ -68,6 +82,182 @@ class PostgresFoundationIT {
         properties(registry, "app", APP_RUNTIME, APP_PASSWORD, APP_OWNER, APP_OWNER_PASSWORD);
         properties(registry, "analytics", ANALYTICS_READER, ANALYTICS_PASSWORD,
                 ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD);
+    }
+
+    private static final String AUTH = "/api/v1/auth";
+    private static final String PASSWORD = "Sufficient-test-password";
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private ObjectMapper json;
+
+    @Test
+    void registersValidatesAndAuthenticatesUsingPrivatePasswordStorage() throws Exception {
+        var csrf = csrf();
+        String email = "auth-" + UUID.randomUUID() + "@example.invalid";
+        mvc.perform(authPost("/register", csrf).content(credentials(email, "short")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("password"));
+        mvc.perform(authPost("/register", csrf).content(credentials(email, "é".repeat(40))))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        mvc.perform(authPost("/register", csrf).content(credentials(email.toUpperCase(java.util.Locale.ROOT), PASSWORD)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.email").value(email))
+                .andExpect(jsonPath("$.passwordHash").doesNotExist());
+        mvc.perform(authPost("/register", csrf).content(credentials(email, PASSWORD)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACCOUNT_EXISTS"));
+
+        mvc.perform(get(AUTH + "/me")).andExpect(status().isUnauthorized())
+                .andExpect(header().string("WWW-Authenticate", "Bearer"))
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mvc.perform(get(AUTH + "/me").header("Authorization", "Bearer invalid.private.token"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mvc.perform(authPost("/login", csrf).content(credentials(email, "incorrect")))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+        var login = login(csrf, email);
+        String jwt = field(login, "accessToken");
+        Cookie refresh = refreshCookie(login);
+        assertThat(login.getResponse().getHeader("Set-Cookie"))
+                .contains("HttpOnly", "SameSite=Strict", "Secure", "Path=/api/v1/auth");
+        assertThat(login.getResponse().getHeader("Cache-Control")).contains("no-store");
+        assertThat(login.getResponse().getContentAsString()).doesNotContain(refresh.getValue(), PASSWORD);
+        mvc.perform(get(AUTH + "/me").header("Authorization", "Bearer " + jwt))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(email));
+
+        var owner = ownerJdbc("app", APP_OWNER, APP_OWNER_PASSWORD);
+        String passwordHash = owner.queryForObject(
+                "SELECT password_hash FROM app.users WHERE email = ?", String.class, email);
+        assertThat(passwordHash).startsWith("$2a$12$").doesNotContain(PASSWORD);
+        assertThat(owner.queryForObject("""
+                SELECT token_hash FROM app.refresh_tokens JOIN app.users ON users.id = refresh_tokens.user_id
+                WHERE email = ?
+                """, String.class, email)).matches("[a-f0-9]{64}").isNotEqualTo(refresh.getValue());
+    }
+
+    @Test
+    void requiresCsrfForCookieEndpointsAndRevokesRefreshFamilies(@Autowired TestRestTemplate client) throws Exception {
+        var csrfHeaders = client.getForEntity(AUTH + "/csrf", String.class).getHeaders();
+        assertThat(csrfHeaders.getFirst("Set-Cookie")).contains("HttpOnly", "SameSite=Strict", "Secure");
+        var csrf = csrf();
+        String email = register(csrf);
+        var first = refreshCookie(login(csrf, email));
+        mvc.perform(post(AUTH + "/refresh").cookie(first))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+        mvc.perform(post(AUTH + "/logout").cookie(first).header("X-XSRF-TOKEN", csrf.token()))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+        mvc.perform(post(AUTH + "/refresh").cookie(first, csrf.cookie()).param("_csrf", csrf.token()))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+        var rotated = mvc.perform(authPost("/refresh", csrf).cookie(first)).andExpect(status().isOk()).andReturn();
+        var successor = refreshCookie(rotated);
+        assertThat(successor.getValue()).isNotEqualTo(first.getValue());
+        mvc.perform(authPost("/refresh", csrf).cookie(first)).andExpect(status().isUnauthorized())
+                .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("Max-Age=0")));
+        mvc.perform(authPost("/refresh", csrf).cookie(successor)).andExpect(status().isUnauthorized());
+
+        var independent = refreshCookie(login(csrf, email));
+        mvc.perform(authPost("/logout", csrf).cookie(independent))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("Max-Age=0")));
+        mvc.perform(authPost("/refresh", csrf).cookie(independent)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void refreshRejectsExpiredTokensWithoutCreatingASuccessor() throws Exception {
+        var csrf = csrf();
+        String email = register(csrf);
+        var refresh = refreshCookie(login(csrf, email));
+        var owner = ownerJdbc("app", APP_OWNER, APP_OWNER_PASSWORD);
+        assertThat(owner.update("""
+                UPDATE app.refresh_tokens
+                SET created_at = statement_timestamp() - interval '2 seconds',
+                    expires_at = statement_timestamp() - interval '1 second'
+                WHERE user_id = (SELECT id FROM app.users WHERE email = ?)
+                """, email)).isEqualTo(1);
+
+        mvc.perform(authPost("/refresh", csrf).cookie(refresh))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        assertThat(owner.queryForObject("""
+                SELECT count(*) FROM app.refresh_tokens
+                WHERE user_id = (SELECT id FROM app.users WHERE email = ?)
+                """, Long.class, email)).isEqualTo(1);
+    }
+
+    @Test
+    void simultaneousRefreshesReturnOneSuccessAndRevokeTheReplayedFamily() throws Exception {
+        var csrf = csrf();
+        var original = refreshCookie(login(csrf, register(csrf)));
+        Callable<MvcResult> refresh = () -> mvc.perform(authPost("/refresh", csrf).cookie(original)).andReturn();
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = executor.submit(refresh);
+            var second = executor.submit(refresh);
+            var replies = java.util.List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
+            assertThat(replies).extracting(reply -> reply.getResponse().getStatus())
+                    .containsExactlyInAnyOrder(200, 401);
+            var success = replies.stream().filter(reply -> reply.getResponse().getStatus() == 200).findFirst().orElseThrow();
+            mvc.perform(authPost("/refresh", csrf).cookie(refreshCookie(success))).andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test
+    void limitsLoginAttemptsByAddressAndReportsRetryAfter() throws Exception {
+        var csrf = csrf();
+        String email = "nonexistent@example.invalid";
+        for (int attempt = 0; attempt < 8; attempt++) {
+            mvc.perform(authPost("/login", csrf).content(credentials(email, PASSWORD)).with(request -> {
+                request.setRemoteAddr("192.0.2.9");
+                return request;
+            })).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(authPost("/login", csrf).content(credentials(email, PASSWORD)).with(request -> {
+            request.setRemoteAddr("192.0.2.9");
+            return request;
+        })).andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.code").value("RATE_LIMIT_EXCEEDED"));
+        ownerJdbc("app", APP_OWNER, APP_OWNER_PASSWORD).update("""
+                UPDATE app.login_rate_limits SET window_until = statement_timestamp() - interval '1 second'
+                WHERE client_address = '192.0.2.9'
+                """);
+        mvc.perform(authPost("/login", csrf).content(credentials(email, PASSWORD)).with(request -> {
+            request.setRemoteAddr("192.0.2.9");
+            return request;
+        })).andExpect(status().isUnauthorized());
+    }
+
+    private record CsrfFixture(Cookie cookie, String token) {}
+
+    private CsrfFixture csrf() throws Exception {
+        var result = mvc.perform(get(AUTH + "/csrf")).andExpect(status().isOk()).andReturn();
+        assertThat(result.getResponse().getHeader("Set-Cookie")).contains("HttpOnly", "Secure");
+        return new CsrfFixture(result.getResponse().getCookie("querysense_csrf"), field(result, "token"));
+    }
+
+    private static MockHttpServletRequestBuilder authPost(String route, CsrfFixture csrf) {
+        return post(AUTH + route).contentType(MediaType.APPLICATION_JSON)
+                .cookie(csrf.cookie()).header("X-XSRF-TOKEN", csrf.token());
+    }
+
+    private String register(CsrfFixture csrf) throws Exception {
+        String email = UUID.randomUUID() + "@example.invalid";
+        mvc.perform(authPost("/register", csrf).content(credentials(email, PASSWORD))).andExpect(status().isCreated());
+        return email;
+    }
+
+    private MvcResult login(CsrfFixture csrf, String email) throws Exception {
+        return mvc.perform(authPost("/login", csrf).content(credentials(email, PASSWORD))).andExpect(status().isOk()).andReturn();
+    }
+
+    private static Cookie refreshCookie(MvcResult result) {
+        Cookie cookie = result.getResponse().getCookie("querysense_refresh");
+        assertThat(cookie).isNotNull();
+        return cookie;
+    }
+
+    private String field(MvcResult result, String name) throws Exception {
+        return json.readTree(result.getResponse().getContentAsString()).path(name).asText();
+    }
+
+    private String credentials(String email, String password) throws Exception {
+        return json.writeValueAsString(java.util.Map.of("email", email, "password", password));
     }
 
     @Test
@@ -121,7 +311,7 @@ class PostgresFoundationIT {
         assertThat(app.queryForList("""
                 SELECT tablename FROM pg_tables WHERE schemaname = 'app'
                 """, String.class)).containsExactlyInAnyOrder(
-                "users", "refresh_tokens", "conversations", "messages", "query_history", "audit_events");
+                "users", "refresh_tokens", "conversations", "messages", "query_history", "audit_events", "login_rate_limits");
 
         UUID userId = UUID.randomUUID();
         app.update("INSERT INTO app.users (id, email, password_hash) VALUES (?, ?, ?)",
