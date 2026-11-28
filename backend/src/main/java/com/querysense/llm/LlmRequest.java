@@ -2,10 +2,15 @@ package com.querysense.llm;
 
 import java.util.Objects;
 
-public record LlmRequest(Template template, String userInput) {
+public record LlmRequest(Template template, String userInput, String trustedContext) {
+    public LlmRequest(Template template, String userInput) {
+        this(template, userInput, "");
+    }
+
     public LlmRequest {
         Objects.requireNonNull(template);
         Objects.requireNonNull(userInput);
+        Objects.requireNonNull(trustedContext);
     }
 
     @Override
@@ -14,7 +19,8 @@ public record LlmRequest(Template template, String userInput) {
     }
 
     public enum Template {
-        PROVIDER_CHECK_V1("provider-check-v1");
+        PROVIDER_CHECK_V1("provider-check-v1"),
+        INTENT_EXTRACTION_V1("intent-extraction-v1");
 
         private final String resourceName;
 

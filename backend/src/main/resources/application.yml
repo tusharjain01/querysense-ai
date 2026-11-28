@@ -35,6 +35,9 @@ springdoc:
 querysense:
   semantic:
     metadata-timeout-seconds: ${SEMANTIC_METADATA_TIMEOUT_SECONDS:5}
+    business-timezone: ${BUSINESS_TIMEZONE:}
+  intent:
+    max-results: ${INTENT_MAX_RESULTS:100}
   llm:
     provider: ${LLM_PROVIDER:mock}
     timeout: ${LLM_REQUEST_TIMEOUT:PT10S}

@@ -2,7 +2,7 @@
 
 ## Implemented in Phase 5
 
-`LlmGateway` is an internal Java interface. Both methods take an allowlisted, versioned prompt ID and a separate user message.
+`LlmGateway` is an internal Java interface. Both methods take an allowlisted, versioned prompt ID and a separate user message. Internal callers can also supply bounded trusted catalog context as system instructions.
 
 ```java
 LlmResult<String> generateText(LlmRequest request);
@@ -58,7 +58,7 @@ This tests one synthetic structured call against the configured model. It does n
 
 ## Planned consumers
 
-Intent output: operation (LIST/AGGREGATION/RANKING/COMPARISON/TREND/DISTRIBUTION), entity, metric ID, dimensions, typed filters, timeRange, granularity, sort direction, limit, candidate ambiguities, supported flag. Unresolved fields null. Validate all IDs and combinations against registry. Use Java Clock and timezone for relative date conversion. Structured output is still untrusted; malformed response gets bounded retry or explicit failure.
+Phase 7 implements the first consumer, structured intent extraction. The deterministic mock fixture reports an unresolved operation. Intent examples and the distinction between malformed, ambiguous, and unsupported output are in the [intent contract](API_CONTRACT.md#structured-query-intent).
 
 SQL output: SQL template with named placeholders, parameter names/types, referenced objects, assumptions. Actual values and mandatory metric predicates supplied by backend from verified intent. Prefer canonical query compiler for supported operations; model-generated candidate SQL must conform to canonical plan or be rejected. Do not execute SQL merely because model says it is safe. For recoverable syntax errors allow one sanitized repair then full validation; no security policy repair. Store prompt/model/semantic versions for reproducibility.
 

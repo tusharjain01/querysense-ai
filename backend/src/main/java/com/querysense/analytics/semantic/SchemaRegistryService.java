@@ -24,8 +24,9 @@ public class SchemaRegistryService {
     private volatile SemanticCatalog current;
 
     public SchemaRegistryService(@Qualifier("analyticsDataSource") DataSource dataSource,
-                                 @Value("${querysense.semantic.metadata-timeout-seconds}") int timeoutSeconds) {
-        config = SemanticConfig.load();
+                                 @Value("${querysense.semantic.metadata-timeout-seconds}") int timeoutSeconds,
+                                 @Value("${querysense.semantic.business-timezone}") String timezoneOverride) {
+        config = SemanticConfig.load().withTimezoneOverride(timezoneOverride);
         metadata = new AnalyticsMetadataReader(dataSource, timeoutSeconds);
         current = readCatalog();
     }
@@ -40,6 +41,17 @@ public class SchemaRegistryService {
 
     public Map<String, Dimension> dimensions() {
         return current.dimensions;
+    }
+
+    public java.time.ZoneId businessTimezone() {
+        return current.timezone;
+    }
+
+    public AnalyticsSchema.Column resolveColumn(String grain, ColumnRef column) {
+        var snapshot = current;
+        var metadataColumn = snapshot.column(column);
+        snapshot.path(grain, column.table());
+        return metadataColumn;
     }
 
     public List<SynonymMatch> link(String text) {

@@ -38,6 +38,11 @@ record SemanticConfig(String version, String businessTimezone, Map<String, View>
         synonyms = Map.copyOf(synonyms);
     }
 
+    SemanticConfig withTimezoneOverride(String override) {
+        return override.isBlank() ? this
+                : new SemanticConfig(version, override, views, relationships, metrics, dimensions, synonyms);
+    }
+
     static SemanticConfig load() {
         var options = new LoaderOptions();
         options.setAllowDuplicateKeys(false);

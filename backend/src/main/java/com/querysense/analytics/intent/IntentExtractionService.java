@@ -1,0 +1,81 @@
+package com.querysense.analytics.intent;
+
+import com.querysense.analytics.semantic.AnalyticsSchema.Column;
+import com.querysense.analytics.semantic.AnalyticsSchema.Table;
+import com.querysense.analytics.semantic.SchemaRegistryService;
+import com.querysense.analytics.semantic.SemanticDefinitions.SynonymMatch;
+import com.querysense.llm.LlmException;
+import com.querysense.llm.LlmGateway;
+import com.querysense.llm.LlmRequest;
+import jakarta.validation.Validator;
+import java.time.Clock;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Service;
+
+@Service
+@Profile("!smoke")
+public class IntentExtractionService {
+    private final LlmGateway gateway;
+    private final SchemaRegistryService registry;
+    private final IntentValidator validator;
+    private final Clock clock;
+    private final int maxResults;
+
+    public IntentExtractionService(LlmGateway gateway, SchemaRegistryService registry, Validator validator,
+                                   Clock clock, @Value("${querysense.intent.max-results}") int maxResults) {
+        this.gateway = gateway;
+        this.registry = registry;
+        this.validator = new IntentValidator(registry, validator, maxResults);
+        this.clock = clock;
+        this.maxResults = maxResults;
+    }
+
+    public IntentAnalysis extract(String question) {
+        if (question == null || question.isBlank() || question.length() > 8_000) {
+            throw IntentValidator.invalid();
+        }
+        var receivedAt = clock.instant();
+        var matches = registry.link(question);
+        var request = new LlmRequest(LlmRequest.Template.INTENT_EXTRACTION_V1, question, context(matches));
+        try {
+            return validator.validate(gateway.generateStructured(request, IntentProposal.class).value(), matches, receivedAt);
+        } catch (LlmException exception) {
+            if (exception.reason() == LlmException.Reason.INVALID_RESPONSE) {
+                throw IntentValidator.invalid();
+            }
+            throw exception;
+        }
+    }
+
+    private String context(List<SynonymMatch> matches) {
+        var text = new StringBuilder("Approved entities and filter columns (table.column; timestamps use periods):\n");
+        var schema = registry.schema();
+        schema.tables().values().stream().sorted(Comparator.comparing(Table::name)).forEach(table -> {
+            text.append(table.name()).append(": ");
+            table.columns().values().stream().sorted(Comparator.comparing(Column::name))
+                    .forEach(column -> text.append(column.name()).append(' ').append(column.type()).append("; "));
+            text.append('\n');
+        });
+        text.append("Approved foreign key paths: ").append(schema.relationships()).append('\n');
+        text.append("Dimension IDs: ").append(new TreeSet<>(registry.dimensions().keySet())).append('\n');
+        text.append("Metric IDs, grains and compatible dimensions:\n");
+        registry.metrics().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
+                .forEach(entry -> text.append(entry.getKey()).append(' ')
+                        .append(entry.getValue().grain()).append(' ')
+                        .append(new TreeSet<>(entry.getValue().dimensions())).append('\n'));
+        var linkedMetrics = new TreeMap<String, Set<String>>();
+        for (var match : matches) {
+            match.metrics().forEach(id -> linkedMetrics.put(id, Set.of()));
+            text.append("Lexical candidates: metrics=").append(new TreeSet<>(match.metrics()))
+                    .append(" dimensions=").append(new TreeSet<>(match.dimensions())).append('\n');
+        }
+        text.append(registry.promptContext(linkedMetrics));
+        return text.append("Maximum explicit limit: ").append(maxResults).toString();
+    }
+}

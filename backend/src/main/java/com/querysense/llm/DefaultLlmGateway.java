@@ -22,6 +22,7 @@ import static com.querysense.llm.LlmException.Reason.UNAVAILABLE;
 
 final class DefaultLlmGateway implements LlmGateway {
     private static final int MAX_RESPONSE_CHARS = 65_536;
+    private static final int MAX_CONTEXT_CHARS = 16_384;
     private final LlmProvider provider;
     private final LlmSettings settings;
     private final PromptResources prompts;
@@ -63,7 +64,8 @@ final class DefaultLlmGateway implements LlmGateway {
                     .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
                             DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
                             DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
-                            DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+                            DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS,
+                            DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                     .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
                     .readValue(response.value());
             if (value == null || !validator.validate(value).isEmpty()) {
@@ -76,10 +78,11 @@ final class DefaultLlmGateway implements LlmGateway {
     }
 
     private LlmResult<String> generate(LlmRequest request, String format, boolean structured) {
-        if (request.userInput().length() > settings.maxInputChars()) {
+        if (request.userInput().length() > settings.maxInputChars()
+                || request.trustedContext().length() > MAX_CONTEXT_CHARS) {
             throw new LlmException(REJECTED);
         }
-        String instructions = prompts.instructions(request.template()) + format;
+        String instructions = prompts.instructions(request.template()) + "\n\n" + request.trustedContext() + format;
         long deadline = System.nanoTime() + settings.totalTimeout().toNanos();
         for (int attempt = 1; ; attempt++) {
             try {

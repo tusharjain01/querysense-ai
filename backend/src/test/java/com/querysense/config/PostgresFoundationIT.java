@@ -2,6 +2,8 @@ package com.querysense.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.querysense.analytics.fixture.SyntheticDataGenerator;
+import com.querysense.analytics.intent.IntentAnalysis;
+import com.querysense.analytics.intent.IntentExtractionService;
 import com.querysense.analytics.fixture.SyntheticDataGenerator.Settings;
 import com.querysense.analytics.semantic.AnalyticsSchema.DataType;
 import com.querysense.analytics.semantic.SchemaRegistryService;
@@ -112,6 +114,14 @@ class PostgresFoundationIT {
 
     @Autowired
     private SchemaRegistryService schemaRegistry;
+
+    @Test
+    void extractsIntentThroughTheConfiguredMockGateway(@Autowired IntentExtractionService extraction) {
+        var result = extraction.extract("Show analytics");
+        assertThat(result.status()).isEqualTo(IntentAnalysis.Status.AMBIGUOUS);
+        assertThat(result.intent().operation()).isNull();
+        assertThat(result.ambiguities()).hasSize(1);
+    }
 
     @Test
     void extractsApprovedMetadataAndKeepsSnapshotWhenRefreshFails(

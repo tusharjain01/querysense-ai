@@ -40,6 +40,43 @@ Import `http://127.0.0.1:8080/v3/api-docs` in Postman and generate a collection.
 
 The OpenAPI document is also available through Swagger UI at `http://127.0.0.1:8080/swagger-ui.html`. A working authentication flow requires the application schema in Neon.
 
+## Structured query intent
+
+Phase 7 defines an internal JSON contract consumed by the backend. There is no intent or arbitrary prompt endpoint in this phase.
+
+```json
+{
+  "status": "CLEAR",
+  "intent": {
+    "operation": "RANKING",
+    "entity": null,
+    "metric": "PRODUCT_REVENUE",
+    "dimensions": ["CATEGORY"],
+    "filters": [{
+      "column": {"table": "customers", "column": "city"},
+      "operator": "EQ",
+      "values": [{"value": "Pune"}]
+    }],
+    "timeRange": {
+      "startInclusive": "2026-01-31T18:30:00Z",
+      "endExclusive": "2026-02-28T18:30:00Z"
+    },
+    "comparisonTimeRange": null,
+    "sortDirection": "DESC",
+    "limit": 10
+  },
+  "ambiguities": [],
+  "unsupportedReason": null
+}
+```
+
+- `LIST` requires an approved entity and describes rows without grouping. `AGGREGATION` summarizes a single metric. `RANKING` requires a metric, a dimension, and `ASC` or `DESC`. Sort direction is currently supported only for ranking. `COMPARISON` compares dimension buckets or two periods for one metric. `TREND` requires exactly one time dimension and can include compatible categorical dimensions. `DISTRIBUTION` requires one categorical dimension and one metric.
+- Entities are approved view names, such as `orders`. Metrics and dimensions are canonical catalog IDs. For metric operations, an explicit entity must match the metric grain. Filters must target approved columns reachable without a one-to-many join. Text supports `EQ`, `NE`, and `IN`. Numeric filters also support `LT`, `LTE`, `GT`, and `GTE`. Each filter has one value except `IN`, which accepts up to 20. Values are strings or JSON numbers according to the column type, with integer and numeric precision checked. Multiple filters are conjunctive. Catalog-required filters still apply.
+- The model proposes periods symbolically. Supported kinds are `TODAY`, `YESTERDAY`, `THIS_WEEK`, `LAST_WEEK`, `THIS_MONTH`, `LAST_MONTH`, `THIS_YEAR`, `LAST_YEAR`, `LAST_N_DAYS`, and `ABSOLUTE`. Java resolves them into UTC half-open intervals using the instant captured before the model call. Weeks start Monday, and trailing N days means 1–366 complete calendar days before today. Absolute periods use ISO local dates with an exclusive end. `BUSINESS_TIMEZONE` overrides the catalog default of `Asia/Kolkata`.
+- Omitted limits remain null. An explicit limit is an integer from 1 through `INTENT_MAX_RESULTS`, which defaults to 100 and can be configured up to 1000.
+- `AMBIGUOUS` carries a partial intent and a list of entries such as `{"field":"METRIC","candidates":["REVENUE","UNITS_SOLD"]}`. Candidate values are canonical IDs or supported enums. Metric candidates must match the selected entity and dimensions. An empty candidate list means clarification is needed without a fixed choice. `UNSUPPORTED` has a null intent, an empty ambiguity list, and a stable reason such as `UNKNOWN_METRIC` or `INCOMPATIBLE_SELECTION`.
+- Invalid model JSON, contradictory fields, invalid typed values, and out-of-bounds limits produce the domain error `INVALID_INTENT` (HTTP 422 if surfaced by the API). Provider availability and rate-limit failures retain their existing domain errors. No SQL is generated or executed.
+
 ## Planned business API
 
 Business routes use `/api/v1` and JSON UTF-8. Success payloads are route-specific. UUIDs are strings, timestamps use ISO-8601 UTC, and decimal result values use strings to preserve precision. These routes will use the implemented bearer authentication boundary. Private resources require ownership (404 for non-owned resources). Pagination defaults to page 0, size 20, maximum 100, with stable sorting by creation time and ID.

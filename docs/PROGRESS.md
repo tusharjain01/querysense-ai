@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated after Phase 6 verification on 2026-11-29.
+Updated after Phase 7 verification on 2026-11-29.
 
 | Phase | Status | Verification evidence | Blockers |
 |---|---|---|---|
@@ -10,7 +10,7 @@ Updated after Phase 6 verification on 2026-11-29.
 | 4. Authentication and authorization | VERIFIED | Review rerun: 25 backend tests, 18 frontend tests and clean builds. Initial verification also covered proxied live auth | — |
 | 5. Provider-independent LLM integration | VERIFIED | 41 offline tests passed including loopback Gemini transport and PostgreSQL tests | Live Gemini opt-in skipped |
 | 6. Schema and semantic layer | VERIFIED | Review rerun: 40 unit/HTTP tests and 11 PostgreSQL Testcontainers tests; Compose configuration valid | — |
-| 7. Intent recognition | NOT STARTED | — | — |
+| 7. Intent recognition | VERIFIED | Review rerun: 92 unit/HTTP tests and 12 PostgreSQL Testcontainers tests; 47 structured intent fixtures plus regression coverage | Live intent quality evaluation deferred |
 | 8. Clarification engine | NOT STARTED | — | — |
 | 9. Conversation management | NOT STARTED | — | — |
 | 10. SQL generation | NOT STARTED | — | — |

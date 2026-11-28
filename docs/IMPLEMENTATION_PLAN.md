@@ -72,6 +72,8 @@ Read AGENTS.md and relevant specifications. Implement only requested phase, insp
 
 **Acceptance gate:** 30+ fixtures including malformed output and time boundaries.
 
+**Implemented.** The internal intent service uses the versioned structured prompt, validates the proposal against the catalog, and resolves supported periods in Java. See the [intent contract](API_CONTRACT.md#structured-query-intent) and [verification status](PROGRESS.md).
+
 **Before advancing:** report files changed, actual verification commands/outcomes, code flow, decisions, limitations and manual steps. Update progress and API/architecture docs if contracts changed.
 
 ## Phase 8 — Clarification engine

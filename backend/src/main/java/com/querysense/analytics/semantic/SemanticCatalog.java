@@ -175,8 +175,8 @@ final class SemanticCatalog {
         return schema.tables().get(ref.table()).primaryKey().equals(List.of(ref.column()));
     }
 
-    private List<Relationship> path(String from, String to) {
-        var path = paths.get(from).get(to);
+    List<Relationship> path(String from, String to) {
+        var path = paths.getOrDefault(from, Map.of()).get(to);
         require(path != null, "No fan-out-safe join from analytics." + from + " to analytics." + to);
         return path;
     }

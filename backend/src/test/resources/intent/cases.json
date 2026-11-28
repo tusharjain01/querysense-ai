@@ -1,0 +1,653 @@
+[
+  {
+    "question": "Total revenue",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE"
+    }
+  },
+  {
+    "question": "Revenue by customer city",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "dimensions": [
+        "CITY"
+      ]
+    }
+  },
+  {
+    "question": "List orders",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "LIST",
+      "metric": null,
+      "entity": "orders"
+    }
+  },
+  {
+    "question": "List completed orders yesterday",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "LIST",
+      "metric": null,
+      "entity": "orders",
+      "timeRange": {
+        "kind": "YESTERDAY"
+      },
+      "filters": [
+        {
+          "column": "orders.status",
+          "operator": "EQ",
+          "values": [
+            "COMPLETED"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "List products between pricing bands",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "LIST",
+      "metric": null,
+      "entity": "products",
+      "filters": [
+        {
+          "column": "products.price",
+          "operator": "GTE",
+          "values": [
+            12.34
+          ]
+        },
+        {
+          "column": "products.price",
+          "operator": "LT",
+          "values": [
+            90
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "Top 10 categories by product revenue",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "RANKING",
+      "metric": "PRODUCT_REVENUE",
+      "dimensions": [
+        "CATEGORY"
+      ],
+      "sortDirection": "DESC",
+      "limit": 10
+    }
+  },
+  {
+    "question": "Bottom products by units sold",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "RANKING",
+      "metric": "UNITS_SOLD",
+      "dimensions": [
+        "PRODUCT"
+      ],
+      "sortDirection": "ASC"
+    }
+  },
+  {
+    "question": "Compare revenue by customer city",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "COMPARISON",
+      "metric": "REVENUE",
+      "dimensions": [
+        "CITY"
+      ]
+    }
+  },
+  {
+    "question": "Compare this month and last month average order value",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "COMPARISON",
+      "metric": "AVG_ORDER_VALUE",
+      "timeRange": {
+        "kind": "THIS_MONTH"
+      },
+      "comparisonTimeRange": {
+        "kind": "LAST_MONTH"
+      }
+    }
+  },
+  {
+    "question": "Monthly gross profit trend",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "TREND",
+      "metric": "GROSS_PROFIT",
+      "dimensions": [
+        "MONTH"
+      ]
+    }
+  },
+  {
+    "question": "Order count distribution by state",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "DISTRIBUTION",
+      "metric": "ORDER_COUNT",
+      "dimensions": [
+        "STATE"
+      ]
+    }
+  },
+  {
+    "question": "Customer orders in two cities",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "filters": [
+        {
+          "column": "customers.city",
+          "operator": "IN",
+          "values": [
+            "Delhi",
+            "Pune"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "Last seven completed days revenue",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "timeRange": {
+        "kind": "LAST_N_DAYS",
+        "days": 7
+      }
+    }
+  },
+  {
+    "question": "Revenue for a leap day",
+    "expected": "CLEAR",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "timeRange": {
+        "kind": "ABSOLUTE",
+        "startDate": "2024-02-29",
+        "endDateExclusive": "2024-03-01"
+      }
+    }
+  },
+  {
+    "question": "Sales",
+    "expected": "AMBIGUOUS",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE"
+    }
+  },
+  {
+    "question": "Top categories by product sales",
+    "expected": "AMBIGUOUS",
+    "proposal": {
+      "supported": true,
+      "operation": "RANKING",
+      "metric": "PRODUCT_REVENUE",
+      "dimensions": [
+        "CATEGORY"
+      ],
+      "sortDirection": "DESC"
+    }
+  },
+  {
+    "question": "Show a trend of revenue",
+    "expected": "AMBIGUOUS",
+    "proposal": {
+      "supported": true,
+      "operation": "TREND",
+      "metric": "REVENUE"
+    }
+  },
+  {
+    "question": "Which rows",
+    "expected": "AMBIGUOUS",
+    "proposal": {
+      "supported": true,
+      "operation": "LIST",
+      "metric": null
+    }
+  },
+  {
+    "question": "Recent revenue",
+    "expected": "AMBIGUOUS",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "ambiguities": [
+        {
+          "field": "TIME_RANGE",
+          "candidates": []
+        }
+      ]
+    }
+  },
+  {
+    "question": "Rank categories by profit without an order",
+    "expected": "AMBIGUOUS",
+    "proposal": {
+      "supported": true,
+      "operation": "RANKING",
+      "metric": "GROSS_PROFIT",
+      "dimensions": [
+        "CATEGORY"
+      ]
+    }
+  },
+  {
+    "question": "Compare revenue last month",
+    "expected": "AMBIGUOUS",
+    "proposal": {
+      "supported": true,
+      "operation": "COMPARISON",
+      "metric": "REVENUE",
+      "timeRange": {
+        "kind": "LAST_MONTH"
+      }
+    }
+  },
+  {
+    "question": "Show something",
+    "expected": "AMBIGUOUS",
+    "proposal": {
+      "supported": true,
+      "operation": null,
+      "metric": null,
+      "ambiguities": [
+        {
+          "field": "OPERATION",
+          "candidates": [
+            "LIST",
+            "AGGREGATION"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "List unknown entity",
+    "expected": "UNSUPPORTED",
+    "proposal": {
+      "supported": true,
+      "operation": "LIST",
+      "metric": null,
+      "entity": "users"
+    }
+  },
+  {
+    "question": "Net revenue",
+    "expected": "UNSUPPORTED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "NET_REVENUE"
+    }
+  },
+  {
+    "question": "Revenue by delivery city",
+    "expected": "UNSUPPORTED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "dimensions": [
+        "DELIVERY_CITY"
+      ]
+    }
+  },
+  {
+    "question": "Order totals grouped by product",
+    "expected": "UNSUPPORTED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "dimensions": [
+        "PRODUCT"
+      ]
+    }
+  },
+  {
+    "question": "List products from last month",
+    "expected": "UNSUPPORTED",
+    "proposal": {
+      "supported": true,
+      "operation": "LIST",
+      "metric": null,
+      "entity": "products",
+      "timeRange": {
+        "kind": "LAST_MONTH"
+      }
+    }
+  },
+  {
+    "question": "Order totals filtered by product ID",
+    "expected": "UNSUPPORTED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "filters": [
+        {
+          "column": "products.product_id",
+          "operator": "EQ",
+          "values": [
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "Revenue on cancelled orders",
+    "expected": "UNSUPPORTED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "filters": [
+        {
+          "column": "orders.status",
+          "operator": "EQ",
+          "values": [
+            "CANCELLED"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "Filter by private fields",
+    "expected": "UNSUPPORTED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "filters": [
+        {
+          "column": "customers.email",
+          "operator": "EQ",
+          "values": [
+            "x@example.invalid"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "Filter text by greater than",
+    "expected": "UNSUPPORTED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "filters": [
+        {
+          "column": "customers.city",
+          "operator": "GT",
+          "values": [
+            "Pune"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "Distribution with time bucket",
+    "expected": "UNSUPPORTED",
+    "proposal": {
+      "supported": true,
+      "operation": "DISTRIBUTION",
+      "metric": "REVENUE",
+      "dimensions": [
+        "MONTH"
+      ]
+    }
+  },
+  {
+    "question": "Delete rows",
+    "expected": "UNSUPPORTED",
+    "proposal": {
+      "supported": false,
+      "operation": null,
+      "metric": null
+    }
+  },
+  {
+    "question": "Limit over maximum",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "limit": 101
+    }
+  },
+  {
+    "question": "Zero limit",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "limit": 0
+    }
+  },
+  {
+    "question": "Broken ISO date",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "timeRange": {
+        "kind": "ABSOLUTE",
+        "startDate": "2025-02-29",
+        "endDateExclusive": "2025-03-01"
+      }
+    }
+  },
+  {
+    "question": "Reverse date range",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "timeRange": {
+        "kind": "ABSOLUTE",
+        "startDate": "2025-03-01",
+        "endDateExclusive": "2025-02-01"
+      }
+    }
+  },
+  {
+    "question": "Relative period with extra date",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "timeRange": {
+        "kind": "TODAY",
+        "startDate": "2026-01-01"
+      }
+    }
+  },
+  {
+    "question": "Fractional integer quantity",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "UNITS_SOLD",
+      "filters": [
+        {
+          "column": "order_items.quantity",
+          "operator": "EQ",
+          "values": [
+            1.5
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "Text passed to an integer column",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "filters": [
+        {
+          "column": "orders.order_id",
+          "operator": "EQ",
+          "values": [
+            "12"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "Non-IN filter has multiple values",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "filters": [
+        {
+          "column": "orders.order_id",
+          "operator": "EQ",
+          "values": [
+            1,
+            2
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "Duplicate selected dimension",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "dimensions": [
+        "CITY",
+        "CITY"
+      ]
+    }
+  },
+  {
+    "question": "Unknown ambiguity candidate",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": null,
+      "ambiguities": [
+        {
+          "field": "METRIC",
+          "candidates": [
+            "password hash"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "Contradictory metric ambiguity",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "ambiguities": [
+        {
+          "field": "METRIC",
+          "candidates": [
+            "UNITS_SOLD"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "question": "Missing supported flag",
+    "expected": "MALFORMED",
+    "proposal": {
+      "operation": "AGGREGATION",
+      "metric": "REVENUE"
+    }
+  },
+  {
+    "question": "Calendar count out of range",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "timeRange": {
+        "kind": "LAST_N_DAYS",
+        "days": 367
+      }
+    }
+  },
+  {
+    "question": "Too much precision for money",
+    "expected": "MALFORMED",
+    "proposal": {
+      "supported": true,
+      "operation": "AGGREGATION",
+      "metric": "REVENUE",
+      "filters": [
+        {
+          "column": "orders.total_amount",
+          "operator": "EQ",
+          "values": [
+            1.234
+          ]
+        }
+      ]
+    }
+  }
+]
