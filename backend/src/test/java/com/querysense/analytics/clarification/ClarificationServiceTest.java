@@ -194,6 +194,21 @@ class ClarificationServiceTest {
     }
 
     @Test
+    void confirmsEquivalentNumericInFilterWithoutDuplicatingIt() {
+        var filter = new QueryFilter(ORDER_ID, FilterOperator.IN,
+                List.of(new QueryFilter.Number(new java.math.BigDecimal("10.0")),
+                        new QueryFilter.Number(java.math.BigDecimal.ONE)));
+        var intent = new QueryIntent(QueryOperation.LIST, "orders", null, List.of(),
+                List.of(filter), null, null, null, 10);
+        var first = service.start("List orders with the same filter", analysis(intent));
+
+        var completed = service.reply(first, "orders.order_id IN [1, 10, 10]");
+
+        assertThat(completed.requireCompleteIntent().filters()).containsExactly(filter);
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
     void rejectsWrongFilterValueShapeAndDistinguishesProviderOutage() {
         var intent = new QueryIntent(QueryOperation.AGGREGATION, null, "REVENUE",
                 List.of(), List.of(), null, null, null, null);

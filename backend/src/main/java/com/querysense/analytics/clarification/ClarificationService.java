@@ -121,7 +121,7 @@ public class ClarificationService {
     }
 
     private static boolean conflicts(QueryFilter existing, QueryFilter answer) {
-        if (!existing.column().equals(answer.column()) || existing.equals(answer)) {
+        if (!existing.column().equals(answer.column()) || sameFilter(existing, answer)) {
             return false;
         }
         boolean existingLower = lowerBound(existing);
@@ -142,6 +142,20 @@ public class ClarificationService {
         return comparison > 0 || comparison == 0
                 && (lower.operator() != FilterOperator.GTE
                 || upper.operator() != FilterOperator.LTE);
+    }
+
+    private static boolean sameFilter(QueryFilter first, QueryFilter second) {
+        return first.column().equals(second.column()) && first.operator() == second.operator()
+                && containsValues(first, second) && containsValues(second, first);
+    }
+
+    private static boolean containsValues(QueryFilter first, QueryFilter second) {
+        return second.values().stream().allMatch(value -> first.values().stream().anyMatch(existing -> {
+            if (existing instanceof QueryFilter.Number left && value instanceof QueryFilter.Number right) {
+                return left.value().compareTo(right.value()) == 0;
+            }
+            return existing.equals(value);
+        }));
     }
 
     private static boolean lowerBound(QueryFilter filter) {
@@ -270,6 +284,9 @@ public class ClarificationService {
     }
 
     private static QueryFilter filter(ClarificationPatch.Filter filter) {
+        if (filter.operator() != FilterOperator.IN && filter.values().size() != 1) {
+            throw new IllegalArgumentException("A scalar filter requires one value");
+        }
         var ids = filter.column().split("\\.", -1);
         if (ids.length != 2) {
             throw new IllegalArgumentException("Invalid filter field");
@@ -293,7 +310,7 @@ public class ClarificationService {
         if (field == Field.DIMENSION && choice != null) {
             dimensions.add(choice);
         }
-        if (field == Field.FILTER && filter != null && !filters.contains(filter)) {
+        if (field == Field.FILTER && filter != null && filters.stream().noneMatch(existing -> sameFilter(existing, filter))) {
             filters.add(filter);
         }
         return new QueryIntent(
