@@ -37,8 +37,13 @@ class DatabaseConfiguration {
 
     @Bean(defaultCandidate = false)
     NamedParameterJdbcTemplate analyticsJdbcTemplate(
-            @Qualifier("analyticsDataSource") DataSource dataSource) {
-        return new NamedParameterJdbcTemplate(dataSource);
+            @Qualifier("analyticsDataSource") DataSource dataSource,
+            @org.springframework.beans.factory.annotation.Value("${querysense.analytics.query-timeout-seconds:5}") int queryTimeoutSeconds,
+            @org.springframework.beans.factory.annotation.Value("${querysense.analytics.max-rows:101}") int maxRows) {
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        jdbc.setQueryTimeout(queryTimeoutSeconds);
+        jdbc.setMaxRows(maxRows);
+        return new NamedParameterJdbcTemplate(jdbc);
     }
 
     @Bean

@@ -16,6 +16,7 @@
         <spring-ai.version>1.1.8</spring-ai.version>
         <resilience4j.version>2.3.0</resilience4j.version>
         <springdoc.version>2.10.1</springdoc.version>
+        <jsqlparser.version>5.4</jsqlparser.version>
     </properties>
     <dependencyManagement>
         <dependencies>
@@ -68,6 +69,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.github.jsqlparser</groupId>
+            <artifactId>jsqlparser</artifactId>
+            <version>${jsqlparser.version}</version>
         </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>

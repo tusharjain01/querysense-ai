@@ -50,6 +50,9 @@ querysense:
     business-timezone: ${BUSINESS_TIMEZONE:}
   intent:
     max-results: ${INTENT_MAX_RESULTS:100}
+  analytics:
+    query-timeout-seconds: ${ANALYTICS_QUERY_TIMEOUT_SECONDS:5}
+    max-rows: ${ANALYTICS_MAX_ROWS:101}
   clarification:
     max-rounds: ${CLARIFICATION_MAX_ROUNDS:4}
   llm:
