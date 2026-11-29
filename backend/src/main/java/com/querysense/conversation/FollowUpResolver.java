@@ -43,6 +43,13 @@ final class FollowUpResolver {
     }
 
     private static boolean isRefinement(QueryIntent previous, QueryIntent current) {
+        // A request that supplies no query fields has no refinement to apply.
+        if (current.operation() == null && current.entity() == null && current.metric() == null
+                && current.dimensions().isEmpty() && current.filters().isEmpty()
+                && current.timeRange() == null && current.comparisonTimeRange() == null
+                && current.sortDirection() == null && current.limit() == null) {
+            return false;
+        }
         // Different explicit entity signals a new question.
         if (current.entity() != null && previous.entity() != null
                 && !current.entity().equals(previous.entity())) {

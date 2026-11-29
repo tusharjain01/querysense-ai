@@ -114,7 +114,7 @@ public class ClarificationService {
                 case INVALID_RESPONSE, REJECTED -> INVALID_ANSWER;
                 case RATE_LIMITED, TIMEOUT, UNAVAILABLE, MISCONFIGURED, CIRCUIT_OPEN -> PROVIDER_UNAVAILABLE;
             };
-            return retry(state, rounds, issue);
+            return retry(state, issue == PROVIDER_UNAVAILABLE ? state.rounds() : rounds, issue);
         } catch (ApiException | IllegalArgumentException exception) {
             return retry(state, rounds, INVALID_ANSWER);
         }
@@ -276,11 +276,13 @@ public class ClarificationService {
             return null;
         }
         if (patch.period() == null) {
-            return IntentTimeResolver.resolve(patch.choice(), null, null, null, registry.businessTimezone(), receivedAt);
+            return IntentTimeResolver.resolve(patch.choice(), null, null, null, registry.businessTimezone(), receivedAt,
+                    registry.fiscalYearStartMonth());
         }
         var value = patch.period();
         return IntentTimeResolver.resolve(value.kind(), value.startDate(), value.endDateExclusive(),
-                value.days(), registry.businessTimezone(), receivedAt);
+                value.days(), registry.businessTimezone(), receivedAt,
+                    registry.fiscalYearStartMonth());
     }
 
     private static QueryFilter filter(ClarificationPatch.Filter filter) {

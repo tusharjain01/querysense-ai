@@ -282,6 +282,17 @@ public class SqlGenerationService {
             sb.append("Required SQL clause: LIMIT :limit\n");
         }
 
+        if (intent.timeRange() != null) {
+            sb.append("The user requested a date window. Join the approved analytics.orders view when the grain "
+                    + "is not orders. Apply both date bounds to orders.order_date: "
+                    + "order_date >= :time_start AND order_date < :time_end. "
+                    + "Use the qualified column name or its table alias.\n");
+        }
+        if (intent.comparisonTimeRange() != null) {
+            sb.append("For the comparison window use orders.order_date >= :comp_start "
+                    + "AND orders.order_date < :comp_end. Keep the two windows as separate comparisons.\n");
+        }
+
         sb.append("Required named parameters:\n");
         parameterSpecs.forEach((name, desc) -> sb.append("  :").append(name).append(" -> ").append(desc).append('\n'));
         return sb.toString();
@@ -352,7 +363,7 @@ public class SqlGenerationService {
         Set<String> expectedNames = expectedParams.stream().map(QueryParameter::name)
                 .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         if (!sqlParams.equals(expectedNames)) {
-            log.atWarn().addKeyValue("expected", expectedNames).addKeyValue("actual", sqlParams)
+            log.atWarn().addKeyValue("expected", expectedNames).addKeyValue("actualCount", sqlParams.size())
                     .log("sql.generation.parameter_mismatch");
             throw new ApiException(ErrorCode.INVALID_INTENT);
         }

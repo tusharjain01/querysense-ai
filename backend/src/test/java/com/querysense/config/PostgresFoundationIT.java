@@ -119,7 +119,7 @@ class PostgresFoundationIT {
 
     @Test
     void extractsIntentThroughTheConfiguredMockGateway(@Autowired IntentExtractionService extraction) {
-        var result = extraction.extract("Show analytics");
+        var result = extraction.extract("Help me analyze the store");
         assertThat(result.status()).isEqualTo(IntentAnalysis.Status.AMBIGUOUS);
         assertThat(result.intent().operation()).isNull();
         assertThat(result.ambiguities()).hasSize(1);

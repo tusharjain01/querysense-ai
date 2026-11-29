@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,9 @@ import org.springframework.stereotype.Service;
 @Service
 @Profile("!smoke")
 public class IntentExtractionService {
+    private static final Pattern GENERIC_ANALYTICS_REQUEST = Pattern.compile(
+            "show\\s+analytics[.!?]?", Pattern.CASE_INSENSITIVE);
+
     private final LlmGateway gateway;
     private final SchemaRegistryService registry;
     private final IntentValidator validator;
@@ -42,6 +46,10 @@ public class IntentExtractionService {
     public IntentAnalysis extract(String question) {
         if (question == null || question.isBlank() || question.length() > 8_000) {
             throw IntentValidator.invalid();
+        }
+        if (GENERIC_ANALYTICS_REQUEST.matcher(question.strip()).matches()) {
+            return revalidate(new QueryIntent(null, null, null, List.of(), List.of(),
+                    null, null, null, null), List.of());
         }
         var recentOrders = RecentOrderRequest.limit(question);
         if (recentOrders.isPresent()) {

@@ -19,7 +19,8 @@ record IntentProposal(@NotNull Boolean supported, QueryOperation operation, @Siz
                   Integer days) {}
 
     enum PeriodKind {
-        ABSOLUTE, TODAY, YESTERDAY, THIS_WEEK, LAST_WEEK, THIS_MONTH, LAST_MONTH, THIS_YEAR, LAST_YEAR, LAST_N_DAYS
+        ABSOLUTE, TODAY, YESTERDAY, THIS_WEEK, LAST_WEEK, THIS_MONTH, LAST_MONTH,
+        THIS_QUARTER, LAST_QUARTER, THIS_FISCAL_QUARTER, LAST_FISCAL_QUARTER, THIS_YEAR, LAST_YEAR, LAST_N_DAYS
     }
 
     record Ambiguity(@NotNull AmbiguityCandidate.Field field,

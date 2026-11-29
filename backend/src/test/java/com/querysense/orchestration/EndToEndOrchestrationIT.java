@@ -3,11 +3,15 @@ package com.querysense.orchestration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.querysense.analytics.fixture.SyntheticDataGenerator;
 import com.querysense.analytics.fixture.SyntheticDataGenerator.Settings;
+import com.querysense.llm.ForcedFallbackFixture;
 import com.querysense.llm.LlmGateway;
 import com.querysense.llm.LlmRequest;
 import com.querysense.llm.LlmResult;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -19,6 +23,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
@@ -48,6 +53,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @Testcontainers
+@Import(ForcedFallbackFixture.class)
 class EndToEndOrchestrationIT {
     private static final String APP_OWNER = "querysense_app_owner";
     private static final String APP_RUNTIME = "querysense_app_runtime";
@@ -61,6 +67,9 @@ class EndToEndOrchestrationIT {
     private static final String AUTH = "/api/v1/auth";
     private static final String CONVERSATIONS = "/api/v1/conversations";
     private static final String QUERIES = "/api/v1/queries";
+    private static final String RANKING_QUESTION = "Which five product categories performed best last calendar quarter?";
+    private static final String METRIC_ANSWER = "Use gross profit as the measure. I care about what we earned after "
+            + "product costs, not which categories brought in the most sales.";
     private static final String PASSWORD = "Sufficient-test-password";
     private static final AtomicInteger IP_COUNTER = new AtomicInteger(100);
 
@@ -83,6 +92,12 @@ class EndToEndOrchestrationIT {
 
     @DynamicPropertySource
     static void databases(DynamicPropertyRegistry registry) throws Exception {
+        String live = System.getProperty("dialogue.live", "");
+        if (!live.isEmpty()) {
+            registry.add("querysense.llm.provider", () -> "gemini");
+            registry.add("querysense.llm.fallback", () -> "openrouter".equals(live) ? "openrouter" : "none");
+            registry.add("querysense.llm.max-attempts", () -> 1);
+        }
         var result = POSTGRES.execInContainer("psql", "-X", "-U", POSTGRES.getUsername(),
                 "-d", POSTGRES.getDatabaseName(), "-f", "/tmp/bootstrap.sql");
         assertThat(result.getExitCode()).isZero();
@@ -109,7 +124,13 @@ class EndToEndOrchestrationIT {
     @Autowired private ObjectMapper json;
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class RecentOrdersFixture {
+    static class OrchestrationFixture {
+        @Bean
+        @Primary
+        Clock dialogueClock() {
+            return Clock.fixed(Instant.parse("2026-01-02T12:00:00Z"), ZoneOffset.UTC);
+        }
+
         @Bean
         @Primary
         LlmGateway recentOrdersGateway(@Qualifier("llmGateway") LlmGateway delegate, ObjectMapper mapper) {
@@ -128,10 +149,81 @@ class EndToEndOrchestrationIT {
                         return new LlmResult<>(mapper.convertValue(proposal, type), "mock", null,
                                 new LlmResult.Usage(null, null, null));
                     }
+                    if (System.getProperty("dialogue.live", "").isEmpty()) {
+                        var fixed = grossProfitProposal(request, mapper);
+                        if (fixed != null) {
+                            return new LlmResult<>(mapper.convertValue(fixed, type), "mock", null,
+                                    new LlmResult.Usage(null, null, null));
+                        }
+                    }
                     return delegate.generateStructured(request, type);
                 }
             };
         }
+        private static com.fasterxml.jackson.databind.JsonNode grossProfitProposal(LlmRequest request,
+                                                                                    ObjectMapper mapper) {
+            if (request.template() == LlmRequest.Template.INTENT_EXTRACTION_V1
+                    && request.userInput().equals(RANKING_QUESTION)) {
+                var proposal = mapper.createObjectNode().put("supported", true).put("operation", "RANKING")
+                        .put("sortDirection", "DESC").put("limit", 5);
+                proposal.putArray("dimensions").add("CATEGORY");
+                proposal.putObject("timeRange").put("kind", "LAST_QUARTER");
+                return proposal;
+            }
+            if (request.template() == LlmRequest.Template.CLARIFICATION_RESOLUTION_V1
+                    && request.userInput().equals(METRIC_ANSWER)) {
+                return mapper.createObjectNode().put("choice", "GROSS_PROFIT");
+            }
+            if (request.template() == LlmRequest.Template.SQL_GENERATION_V1
+                    && request.userInput().contains("metric=GROSS_PROFIT")) {
+                var proposal = mapper.createObjectNode().put("sql", """
+                        SELECT c.category_id, c.name, SUM(oi.quantity * (oi.unit_price - oi.unit_cost)) AS gross_profit
+                        FROM analytics.order_items oi
+                        JOIN analytics.orders o ON oi.order_id = o.order_id
+                        JOIN analytics.products p ON oi.product_id = p.product_id
+                        JOIN analytics.categories c ON p.category_id = c.category_id
+                        WHERE o.status = :req_status_0 AND o.order_date >= :time_start AND o.order_date < :time_end
+                        GROUP BY c.category_id, c.name
+                        ORDER BY gross_profit DESC, c.category_id ASC LIMIT :limit
+                        """.strip());
+                proposal.putArray("parameters").add("req_status_0").add("time_start").add("time_end").add("limit");
+                proposal.putArray("assumptions");
+                return proposal;
+            }
+            return null;
+        }
+
+    }
+
+    @Test
+    void clarifiesAndExecutesTheExactGrossProfitDialogue() throws Exception {
+        String authorization = "Bearer " + registerAndLogin();
+        var created = mvc.perform(post(CONVERSATIONS).header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Gross profit by category\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        String messages = CONVERSATIONS + "/" + field(created, "id") + "/messages";
+
+        var pending = mvc.perform(post(messages).header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "content", RANKING_QUESTION,
+                                "expectedVersion", 0))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.clarification.field").value("METRIC"))
+                .andExpect(jsonPath("$.clarification.options[?(@.id == 'metric:GROSS_PROFIT')]").isNotEmpty())
+                .andExpect(jsonPath("$.queryId").doesNotExist()).andReturn();
+        long version = json.readTree(pending.getResponse().getContentAsString())
+                .path("conversation").path("version").asLong();
+
+        var completed = mvc.perform(post(messages).header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "content", METRIC_ANSWER,
+                                "expectedVersion", version))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.assistantMessage.responseType").value("COMPLETED"))
+                .andExpect(jsonPath("$.result.rowCount").value(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.greaterThan(0), org.hamcrest.Matchers.lessThanOrEqualTo(5))))
+                .andExpect(jsonPath("$.queryId").isNotEmpty()).andReturn();
+        assertThat(field(completed, "sql")).contains(":time_start", ":time_end", ":limit");
     }
 
     @Test
@@ -208,6 +300,7 @@ class EndToEndOrchestrationIT {
                                 "expectedVersion", 0))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.assistantMessage.responseType").value("NEEDS_CLARIFICATION"))
+                .andExpect(jsonPath("$.clarification.field").value("OPERATION"))
                 .andExpect(jsonPath("$.queryId").doesNotExist())
                 .andExpect(jsonPath("$.sql").doesNotExist())
                 .andReturn();

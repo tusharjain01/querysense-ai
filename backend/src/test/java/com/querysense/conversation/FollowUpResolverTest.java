@@ -2,6 +2,7 @@ package com.querysense.conversation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.querysense.analytics.intent.AmbiguityCandidate;
 import com.querysense.analytics.intent.FilterOperator;
 import com.querysense.analytics.intent.IntentAnalysis;
 import com.querysense.analytics.intent.QueryFilter;
@@ -48,6 +49,17 @@ class FollowUpResolverTest {
         assertThat(resolved.intent().timeRange()).isEqualTo(FEB);
         assertThat(resolved.intent().sortDirection()).isEqualTo(SortDirection.DESC);
         assertThat(resolved.intent().limit()).isEqualTo(5);
+    }
+
+    @Test
+    void keepsAnUnspecifiedRequestOpenForClarificationAfterAnEarlierQuery() {
+        var previous = new QueryIntent(QueryOperation.LIST, "orders", null, List.of(), List.of(),
+                null, null, SortDirection.DESC, 3);
+        var current = new IntentAnalysis(IntentAnalysis.Status.AMBIGUOUS,
+                new QueryIntent(null, null, null, List.of(), List.of(), null, null, null, null),
+                List.of(new AmbiguityCandidate(AmbiguityCandidate.Field.OPERATION, List.of())), null);
+
+        assertThat(FollowUpResolver.resolve(previous, current, null)).isSameAs(current);
     }
 
     @Test

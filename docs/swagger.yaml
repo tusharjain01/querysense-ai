@@ -667,7 +667,7 @@ paths:
       description: |
         Send `expectedVersion` matching the conversation's current `version` (e.g., `1` after rename, or `0` if not renamed).
         Include a fresh UUID in `Idempotency-Key` per new turn (re-send the same UUID to test idempotent replay).
-        In mock LLM mode, `"Show analytics"` triggers `AWAITING_CLARIFICATION`; reply in the next turn with `"operation:LIST"` and then `"entity:orders"`.
+        `"Show analytics"` triggers `AWAITING_CLARIFICATION` without an AI call. Reply with `"operation:LIST"` and then `"entity:orders"`, using the returned conversation version for each turn.
       operationId: sendMessage
       security:
         - bearerAuth: []

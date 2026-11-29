@@ -143,6 +143,7 @@ public class SqlValidationService {
         validateFromAndJoins(select, ctx);
         validateSelectItems(select, ctx);
         validateWhere(select, ctx);
+        validateSingleDateWindow(select.getWhere(), intent, expectedParams, ctx);
         validateGroupBy(select, ctx);
         validateHaving(select, ctx);
         validateOrderBy(select, intent, ctx);
@@ -324,6 +325,56 @@ public class SqlValidationService {
         if (select.getWhere() != null) {
             validateExpression(select.getWhere(), ctx, true, false, 0);
         }
+    }
+
+    private static void validateSingleDateWindow(Expression where, QueryIntent intent,
+                                                 Map<String, QueryParameter> parameters, ValidationContext ctx) {
+        var window = intent.timeRange();
+        if (window == null || intent.comparisonTimeRange() != null) {
+            return;
+        }
+        if (!QueryParameter.timestamp("time_start", window.startInclusive()).equals(parameters.get("time_start"))
+                || !QueryParameter.timestamp("time_end", window.endExclusive()).equals(parameters.get("time_end"))
+                || !containsDateBound(where, ctx, "time_start")
+                || !containsDateBound(where, ctx, "time_end")) {
+            throw new ApiException(ErrorCode.SQL_POLICY_VIOLATION);
+        }
+    }
+
+    private static boolean containsDateBound(Expression predicate, ValidationContext ctx, String parameterName) {
+        if (predicate instanceof Parenthesis parenthesis) {
+            return containsDateBound(parenthesis.getExpression(), ctx, parameterName);
+        }
+        if (predicate instanceof ParenthesedExpressionList<?> list && list.size() == 1) {
+            return containsDateBound(list.getFirst(), ctx, parameterName);
+        }
+        if (predicate instanceof AndExpression and) {
+            return containsDateBound(and.getLeftExpression(), ctx, parameterName)
+                    || containsDateBound(and.getRightExpression(), ctx, parameterName);
+        }
+        boolean start = "time_start".equals(parameterName);
+        if (predicate instanceof BinaryExpression comparison) {
+            if (start && comparison instanceof GreaterThanEquals || !start && comparison instanceof MinorThan) {
+                return isOrderDateBound(comparison.getLeftExpression(), comparison.getRightExpression(), ctx, parameterName);
+            }
+            if (start && comparison instanceof MinorThanEquals || !start && comparison instanceof GreaterThan) {
+                return isOrderDateBound(comparison.getRightExpression(), comparison.getLeftExpression(), ctx, parameterName);
+            }
+        }
+        return false;
+    }
+
+    private static boolean isOrderDateBound(Expression column, Expression parameter, ValidationContext ctx,
+                                            String parameterName) {
+        if (!(column instanceof Column date) || !"order_date".equalsIgnoreCase(date.getColumnName())
+                || !(parameter instanceof JdbcNamedParameter named) || !parameterName.equals(named.getName())) {
+            return false;
+        }
+        var table = date.getTable();
+        if (table == null || table.getName() == null) {
+            return ctx.referencedTables.equals(Set.of("orders"));
+        }
+        return "orders".equals(ctx.aliasToTable.get(table.getName().toLowerCase(Locale.ROOT)));
     }
 
     private void validateGroupBy(PlainSelect select, ValidationContext ctx) {

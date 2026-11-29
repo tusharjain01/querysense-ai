@@ -16,7 +16,8 @@ import org.springframework.stereotype.Component;
 @Profile("!smoke")
 final class ClarificationOptions {
     static final List<String> PERIODS = List.of("TODAY", "YESTERDAY", "THIS_WEEK", "LAST_WEEK", "THIS_MONTH",
-            "LAST_MONTH", "THIS_YEAR", "LAST_YEAR");
+            "LAST_MONTH", "THIS_QUARTER", "LAST_QUARTER",
+            "THIS_FISCAL_QUARTER", "LAST_FISCAL_QUARTER", "THIS_YEAR", "LAST_YEAR");
 
     private final SchemaRegistryService registry;
 

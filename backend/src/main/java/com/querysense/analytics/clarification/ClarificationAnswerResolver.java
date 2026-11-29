@@ -45,8 +45,19 @@ final class ClarificationAnswerResolver {
             return null;
         }
         String answer = text.strip();
-        var option = question.options().stream().filter(candidate -> normalize(candidate.label()).equals(normalize(answer))
-                || normalize(ClarificationOptions.key(candidate)).equals(normalize(answer))).findFirst();
+        String normalized = normalize(answer);
+        String optionAnswer = switch (question.field()) {
+            case TIME_RANGE, COMPARISON_TIME_RANGE -> switch (normalized) {
+                case "last calendar quarter", "previous calendar quarter" -> "last quarter";
+                case "this calendar quarter", "current calendar quarter" -> "this quarter";
+                case "previous fiscal quarter" -> "last fiscal quarter";
+                case "current fiscal quarter" -> "this fiscal quarter";
+                default -> normalized;
+            };
+            default -> normalized;
+        };
+        var option = question.options().stream().filter(candidate -> normalize(candidate.label()).equals(optionAnswer)
+                || normalize(ClarificationOptions.key(candidate)).equals(optionAnswer)).findFirst();
         if (option.isPresent()) {
             return choice(ClarificationOptions.key(option.get()));
         }

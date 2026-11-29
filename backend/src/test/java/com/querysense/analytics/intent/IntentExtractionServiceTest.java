@@ -137,6 +137,25 @@ class IntentExtractionServiceTest {
     }
 
     @Test
+    void resolvesBothCalendarQuartersAcrossTheBusinessTimezoneYearBoundary() {
+        var at = Instant.parse("2026-12-31T18:30:00Z");
+        assertThat(IntentTimeResolver.resolve("LAST_QUARTER", null, null, null, INDIA, at)).isEqualTo(
+                new TimeRange(Instant.parse("2026-09-30T18:30:00Z"), Instant.parse("2026-12-31T18:30:00Z")));
+        assertThat(IntentTimeResolver.resolve("THIS_QUARTER", null, null, null, INDIA, at)).isEqualTo(
+                new TimeRange(Instant.parse("2026-12-31T18:30:00Z"), Instant.parse("2027-03-31T18:30:00Z")));
+    }
+
+    @Test
+    void resolvesFiscalQuartersUsingTheConfiguredStartMonth() {
+        var at = Instant.parse("2026-01-15T00:00:00Z");
+        var start = java.time.Month.FEBRUARY;
+        assertThat(IntentTimeResolver.resolve("LAST_FISCAL_QUARTER", null, null, null, INDIA, at, start))
+                .isEqualTo(new TimeRange(Instant.parse("2025-07-31T18:30:00Z"), Instant.parse("2025-10-31T18:30:00Z")));
+        assertThat(IntentTimeResolver.resolve("THIS_FISCAL_QUARTER", null, null, null, INDIA, at, start))
+                .isEqualTo(new TimeRange(Instant.parse("2025-10-31T18:30:00Z"), Instant.parse("2026-01-31T18:30:00Z")));
+    }
+
+    @Test
     void anchorsRelativeDatesBeforeTheGatewayCall() {
         var clock = mock(Clock.class);
         var beforeMidnight = Instant.parse("2026-03-01T18:29:59Z");
@@ -169,6 +188,17 @@ class IntentExtractionServiceTest {
                 SortDirection.ASC, null, null));
         assertThat(service.extract("List orders ascending").unsupportedReason())
                 .isEqualTo(IntentAnalysis.UnsupportedReason.INCOMPATIBLE_SELECTION);
+    }
+
+    @Test
+    void asksForTheOperationOnGenericAnalyticsRequestsWithoutCallingTheModel() {
+        var result = service.extract("  Show analytics. ");
+
+        assertThat(result.status()).isEqualTo(IntentAnalysis.Status.AMBIGUOUS);
+        assertThat(result.intent().operation()).isNull();
+        assertThat(result.ambiguities()).extracting(AmbiguityCandidate::field)
+                .containsExactly(AmbiguityCandidate.Field.OPERATION);
+        verifyNoInteractions(gateway);
     }
 
     @Test

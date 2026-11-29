@@ -63,6 +63,13 @@ RUN_OPENROUTER_LIVE_TEST=true ./mvnw -Dit.test=OpenRouterLiveIT verify
 
 Each test sends one synthetic structured request. The Gemini check disables fallback. The OpenRouter check simulates a Gemini rate limit, then uses the real configured OpenRouter model through the production gateway. These checks measure connectivity and structured response handling without exposing a public model endpoint.
 
+To exercise the gross-profit clarification dialogue through the conversation API and PostgreSQL, run one of these opt-in checks. The suite uses synthetic data and a fixed clock. The OpenRouter mode forces a primary rate limit for each AI call.
+
+```sh
+./mvnw -Dit.test=EndToEndOrchestrationIT#clarifiesAndExecutesTheExactGrossProfitDialogue -Ddialogue.live=gemini verify
+./mvnw -Dit.test=EndToEndOrchestrationIT#clarifiesAndExecutesTheExactGrossProfitDialogue -Ddialogue.live=openrouter verify
+```
+
 ## Planned consumers
 
 Phase 7 implements the first consumer, structured intent extraction. The deterministic mock fixture reports an unresolved operation. Intent examples and the distinction between malformed, ambiguous, and unsupported output are in the [intent contract](API_CONTRACT.md#structured-query-intent).

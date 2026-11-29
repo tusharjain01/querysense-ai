@@ -21,11 +21,14 @@ import org.springframework.stereotype.Service;
 public class SchemaRegistryService {
     private final SemanticConfig config;
     private final AnalyticsMetadataReader metadata;
+    private final java.time.Month fiscalYearStartMonth;
     private volatile SemanticCatalog current;
 
     public SchemaRegistryService(@Qualifier("analyticsDataSource") DataSource dataSource,
                                  @Value("${querysense.semantic.metadata-timeout-seconds}") int timeoutSeconds,
-                                 @Value("${querysense.semantic.business-timezone}") String timezoneOverride) {
+                                 @Value("${querysense.semantic.business-timezone}") String timezoneOverride,
+                                 @Value("${querysense.semantic.fiscal-year-start-month}") int fiscalStartMonth) {
+        fiscalYearStartMonth = java.time.Month.of(fiscalStartMonth);
         config = SemanticConfig.load().withTimezoneOverride(timezoneOverride);
         metadata = new AnalyticsMetadataReader(dataSource, timeoutSeconds);
         current = readCatalog();
@@ -56,6 +59,10 @@ public class SchemaRegistryService {
 
     public java.time.ZoneId businessTimezone() {
         return current.timezone;
+    }
+
+    public java.time.Month fiscalYearStartMonth() {
+        return fiscalYearStartMonth;
     }
 
     public String catalogVersion() {

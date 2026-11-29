@@ -48,6 +48,7 @@ querysense:
     lease-duration: ${CONVERSATION_LEASE_DURATION:PT2M}
   semantic:
     metadata-timeout-seconds: ${SEMANTIC_METADATA_TIMEOUT_SECONDS:5}
+    fiscal-year-start-month: ${FISCAL_YEAR_START_MONTH:1}
     business-timezone: ${BUSINESS_TIMEZONE:}
   intent:
     max-results: ${INTENT_MAX_RESULTS:100}

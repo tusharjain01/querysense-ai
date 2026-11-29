@@ -109,6 +109,38 @@ class ClarificationServiceTest {
     }
 
     @Test
+    void resolvesAnExplanatoryMetricReplyWithoutChangingTheQuarterRanking() {
+        var previousQuarter = new TimeRange(Instant.parse("2025-09-30T18:30:00Z"),
+                Instant.parse("2025-12-31T18:30:00Z"));
+        var partial = new QueryIntent(QueryOperation.RANKING, null, null, List.of("CITY"),
+                List.of(city("Pune")), previousQuarter, null, SortDirection.DESC, 5);
+        var first = service.start("Which five cities performed best last calendar quarter?",
+                analysis(partial, new AmbiguityCandidate(Field.METRIC, List.of("REVENUE", "ORDER_COUNT"))));
+        var reply = "Measure the value of sales in money. The number of orders alone would miss large purchases.";
+        when(gateway.generateStructured(any(), eq(ClarificationPatch.class)))
+                .thenReturn(result(new ClarificationPatch("REVENUE", null, null, null)));
+
+        var completed = service.reply(first, reply);
+
+        assertThat(completed.requireCompleteIntent()).isEqualTo(new QueryIntent(QueryOperation.RANKING, null,
+                "REVENUE", List.of("CITY"), List.of(city("Pune")), previousQuarter, null, SortDirection.DESC, 5));
+        verify(gateway).generateStructured(argThat(request -> request.userInput().equals(reply)
+                && request.trustedContext().contains("Active field: METRIC")), eq(ClarificationPatch.class));
+    }
+
+    @Test
+    void acceptsThePreviousCalendarQuarterAsAFreeTextDateAnswer() {
+        var intent = new QueryIntent(QueryOperation.LIST, "orders", null, List.of(), List.of(),
+                null, null, null, null);
+        var first = service.start("List recent orders", analysis(intent));
+
+        assertThat(service.reply(first, "previous calendar quarter").requireCompleteIntent().timeRange())
+                .isEqualTo(new TimeRange(Instant.parse("2025-09-30T18:30:00Z"),
+                        Instant.parse("2025-12-31T18:30:00Z")));
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
     void conflictingFilterPreservesOriginalAndValidFilterThenCompletes() {
         var intent = new QueryIntent(QueryOperation.AGGREGATION, null, "REVENUE", List.of(),
                 List.of(city("Pune")), null, null, null, null);
@@ -223,7 +255,12 @@ class ClarificationServiceTest {
         var failed = service.reply(invalid, "Only buyers who live in Pune");
         assertThat(failed.issue()).isEqualTo(PROVIDER_UNAVAILABLE);
         assertThat(failed.intent()).isEqualTo(intent);
-        assertThat(failed.rounds()).isEqualTo(2);
+        assertThat(failed.rounds()).isEqualTo(invalid.rounds());
+        for (int retry = 0; retry < 4; retry++) {
+            failed = service.reply(failed, "Only buyers who live in Pune");
+            assertThat(failed.status()).isEqualTo(QUESTION);
+            assertThat(failed.rounds()).isEqualTo(invalid.rounds());
+        }
     }
 
     private ClarificationService create(int rounds) {
@@ -258,6 +295,7 @@ class ClarificationServiceTest {
             return column;
         });
         when(registry.businessTimezone()).thenReturn(ZONE);
+        when(registry.fiscalYearStartMonth()).thenReturn(java.time.Month.FEBRUARY);
         when(registry.link("money")).thenReturn(List.of(new SynonymMatch("money", Set.of("REVENUE"), Set.of())));
         return registry;
     }

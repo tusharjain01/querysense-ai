@@ -53,8 +53,8 @@ final class IntentValidator {
         var zone = registry.businessTimezone();
         var today = receivedAt.atZone(zone).toLocalDate();
         try {
-            period = IntentTimeResolver.resolve(proposal.timeRange(), zone, today);
-            comparison = IntentTimeResolver.resolve(proposal.comparisonTimeRange(), zone, today);
+            period = IntentTimeResolver.resolve(proposal.timeRange(), zone, today, registry.fiscalYearStartMonth());
+            comparison = IntentTimeResolver.resolve(proposal.comparisonTimeRange(), zone, today, registry.fiscalYearStartMonth());
         } catch (DateTimeException | IllegalArgumentException exception) {
             throw invalid();
         }

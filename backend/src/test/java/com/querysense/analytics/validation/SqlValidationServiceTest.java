@@ -134,6 +134,45 @@ class SqlValidationServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
+            "o.order_date >= :time_end AND o.order_date < :time_start",
+            "o.order_date > :time_start AND o.order_date <= :time_end",
+            "o.order_date >= :time_start OR o.order_date < :time_end",
+            "o.order_id >= :time_start AND o.order_id < :time_end"
+    })
+    void rejectsParametersThatDoNotConstrainTheValidatedDateWindow(String predicate) {
+        var intent = new QueryIntent(QueryOperation.LIST, "orders", null, List.of(), List.of(),
+                FEB, null, null, 5);
+        var query = new GeneratedQuery("SELECT o.order_id FROM analytics.orders o WHERE "
+                + predicate + " ORDER BY o.order_id LIMIT :limit",
+                List.of(QueryParameter.timestamp("time_start", FEB.startInclusive()),
+                        QueryParameter.timestamp("time_end", FEB.endExclusive()),
+                        QueryParameter.integer("limit", 5)), List.of(), intent);
+
+        assertThatExceptionOfType(ApiException.class).isThrownBy(() -> service.validate(query))
+                .satisfies(error -> assertThat(error.code()).isEqualTo(ErrorCode.SQL_POLICY_VIOLATION));
+    }
+
+    @Test
+    void acceptsReversedOperandsAndRejectsBindingValuesDifferentFromIntent() {
+        var intent = new QueryIntent(QueryOperation.LIST, "orders", null, List.of(), List.of(),
+                FEB, null, null, 5);
+        String sql = "SELECT o.order_id FROM analytics.orders o WHERE "
+                + "(:time_start <= o.order_date AND :time_end > o.order_date) ORDER BY o.order_id LIMIT :limit";
+        var start = QueryParameter.timestamp("time_start", FEB.startInclusive());
+        var end = QueryParameter.timestamp("time_end", FEB.endExclusive());
+        var limit = QueryParameter.integer("limit", 5);
+
+        assertThat(service.validate(new GeneratedQuery(sql, List.of(start, end, limit), List.of(), intent)).parameters())
+                .containsExactly(start, end, limit);
+        var wrongStart = QueryParameter.timestamp("time_start", FEB.startInclusive().minusSeconds(1));
+        assertThatExceptionOfType(ApiException.class)
+                .isThrownBy(() -> service.validate(new GeneratedQuery(sql, List.of(wrongStart, end, limit),
+                        List.of(), intent)))
+                .satisfies(error -> assertThat(error.code()).isEqualTo(ErrorCode.SQL_POLICY_VIOLATION));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
             // Disallowed statements & multi-statement
             "INSERT INTO analytics.orders (order_id) VALUES (1)",
             "UPDATE analytics.orders SET status = 'COMPLETED'",

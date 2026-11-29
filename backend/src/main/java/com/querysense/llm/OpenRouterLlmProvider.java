@@ -13,10 +13,13 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import static com.querysense.llm.LlmException.Reason.*;
 
 final class OpenRouterLlmProvider implements LlmProvider, AutoCloseable {
+    private static final Logger log = LoggerFactory.getLogger(OpenRouterLlmProvider.class);
     private final ObjectMapper mapper;
     private final URI endpoint;
     private final String apiKey;
@@ -69,7 +72,15 @@ final class OpenRouterLlmProvider implements LlmProvider, AutoCloseable {
             }
             var choice = json.path("choices").path(0);
             var output = choice.path("message").path("content");
-            if (!"stop".equals(choice.path("finish_reason").asText()) || !output.isTextual()) {
+            String finish = choice.path("finish_reason").asText();
+            if (!"stop".equals(finish) || !output.isTextual()) {
+                String outcome = switch (finish) {
+                    case "length" -> "truncated";
+                    case "content_filter" -> "filtered";
+                    case "error" -> "upstream_error";
+                    default -> "incomplete";
+                };
+                log.atWarn().addKeyValue("outcome", outcome).log("llm.openrouter.incomplete_response");
                 throw new LlmException(INVALID_RESPONSE);
             }
             var usage = json.path("usage");
