@@ -1,0 +1,960 @@
+openapi: 3.0.3
+info:
+  title: QuerySense AI API
+  version: v1
+  description: |
+    Implemented REST APIs for QuerySense AI (Phases 1–11).
+    Import this file into Postman and run the endpoints in sequence:
+    1. Health checks (`GET /actuator/health/readiness`)
+    2. `GET /api/v1/auth/csrf` (Postman stores the `querysense_csrf` cookie automatically; copy `token` into `X-XSRF-TOKEN`)
+    3. `POST /api/v1/auth/register` (with `X-XSRF-TOKEN`)
+    4. `POST /api/v1/auth/login` (with `X-XSRF-TOKEN`; copy `accessToken` into Bearer Auth)
+    5. `GET /api/v1/auth/me` (Bearer Auth)
+    6. `POST /api/v1/conversations` (Bearer Auth; copy `id` and `version`)
+    7. `GET /api/v1/conversations` and `GET /api/v1/conversations/{id}`
+    8. `PATCH /api/v1/conversations/{id}` (send `expectedVersion: 0`; updates `version` to `1`)
+    9. `POST /api/v1/conversations/{id}/messages` (send `expectedVersion: 1` and a UUID in `Idempotency-Key`; for multi-turn clarification, reply with an option `id` like `"operation:LIST"` using the new `version`)
+    10. `GET /api/v1/conversations/{id}/messages`
+    11. `DELETE /api/v1/conversations/{id}` (soft delete)
+    12. `POST /api/v1/auth/refresh` and `POST /api/v1/auth/logout` (with `X-XSRF-TOKEN` + `querysense_refresh` cookie)
+
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local Spring Boot API
+
+tags:
+  - name: 1. Health
+    description: Actuator liveness and readiness probes
+  - name: 2. Authentication
+    description: CSRF, registration, login, JWT profile, refresh rotation, and logout
+  - name: 3. Conversations
+    description: Owner-scoped conversation CRUD, optimistic versioning, idempotency, and multi-turn messages
+  - name: 4. Queries
+    description: Persisted query result snapshots and formula-safe CSV export
+
+paths:
+  /actuator/health:
+    get:
+      tags:
+        - 1. Health
+      summary: 1.1 Aggregate health
+      operationId: getHealth
+      responses:
+        "200":
+          description: Application is UP
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: UP
+
+  /actuator/health/liveness:
+    get:
+      tags:
+        - 1. Health
+      summary: 1.2 Liveness probe
+      operationId: getLiveness
+      responses:
+        "200":
+          description: Process is live
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: UP
+
+  /actuator/health/readiness:
+    get:
+      tags:
+        - 1. Health
+      summary: 1.3 Readiness probe (app + analytics DBs)
+      operationId: getReadiness
+      responses:
+        "200":
+          description: Ready to serve traffic
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: UP
+        "503":
+          description: Database readiness check failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: DOWN
+
+  /api/v1/auth/csrf:
+    get:
+      tags:
+        - 2. Authentication
+      summary: 2.1 Get CSRF token and cookie
+      description: Call this first. Retain the `querysense_csrf` cookie and copy the returned `token` into the `X-XSRF-TOKEN` header for auth POST requests.
+      operationId: getCsrf
+      responses:
+        "200":
+          description: CSRF token issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CsrfResponse"
+
+  /api/v1/auth/register:
+    post:
+      tags:
+        - 2. Authentication
+      summary: 2.2 Register a new user
+      description: Requires `X-XSRF-TOKEN` header and `querysense_csrf` cookie from step 2.1. Password must be 12–72 characters.
+      operationId: register
+      security:
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegistrationRequest"
+            example:
+              email: analyst@example.com
+              password: Strong-Portfolio-Password-123
+      responses:
+        "201":
+          description: User registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Missing or invalid CSRF token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Account already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/v1/auth/login:
+    post:
+      tags:
+        - 2. Authentication
+      summary: 2.3 Sign in (get JWT + refresh cookie)
+      description: Requires `X-XSRF-TOKEN` header and `querysense_csrf` cookie. Copy `accessToken` into Bearer Auth for step 2.4 and all `/api/v1/conversations` requests.
+      operationId: login
+      security:
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CredentialsRequest"
+            example:
+              email: analyst@example.com
+              password: Strong-Portfolio-Password-123
+      responses:
+        "200":
+          description: Authenticated; returns access JWT and sets `querysense_refresh` HttpOnly cookie
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessSession"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: Login rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/v1/auth/me:
+    get:
+      tags:
+        - 2. Authentication
+      summary: 2.4 Get signed-in user profile
+      operationId: currentUser
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/v1/conversations:
+    post:
+      tags:
+        - 3. Conversations
+      summary: 3.1 Create a conversation
+      description: "Creates a new conversation in CREATED state with version 0. Copy the returned id into {id} for subsequent requests."
+      operationId: createConversation
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateConversationRequest"
+            example:
+              title: Revenue analysis
+      responses:
+        "201":
+          description: Conversation created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationResponse"
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+    get:
+      tags:
+        - 3. Conversations
+      summary: 3.2 List owned conversations (keyset paginated)
+      operationId: listConversations
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: beforeUpdatedAt
+          in: query
+          required: false
+          description: ISO-8601 UTC cursor timestamp (must be paired with `beforeId`)
+          schema:
+            type: string
+            format: date-time
+        - name: beforeId
+          in: query
+          required: false
+          description: UUID cursor (must be paired with `beforeUpdatedAt`)
+          schema:
+            type: string
+            format: uuid
+        - name: size
+          in: query
+          required: false
+          description: Page size (default 20, max 100)
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Paginated conversation summaries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationListResponse"
+
+  /api/v1/conversations/{id}:
+    get:
+      tags:
+        - 3. Conversations
+      summary: 3.3 Get conversation details
+      description: Reads from Redis cache (30-minute TTL) and rehydrates from PostgreSQL on cache miss.
+      operationId: getConversation
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Conversation details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationResponse"
+        "404":
+          description: Not found or not owned by caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+    patch:
+      tags:
+        - 3. Conversations
+      summary: 3.4 Rename a conversation (optimistic versioning)
+      description: Requires current `expectedVersion` (e.g., `0` after create). Increments `version` on success.
+      operationId: renameConversation
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameConversationRequest"
+            example:
+              title: Q1 Revenue & Orders
+              expectedVersion: 0
+      responses:
+        "200":
+          description: Conversation renamed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationResponse"
+        "404":
+          description: Not found or not owned by caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Optimistic version conflict (`SESSION_VERSION_CONFLICT`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+    delete:
+      tags:
+        - 3. Conversations
+      summary: 3.7 Soft-delete a conversation
+      description: Soft-deletes the conversation (`deleted_at`). Rejected with `409 PROCESSING` if an active turn is in progress.
+      operationId: deleteConversation
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Conversation soft-deleted
+        "404":
+          description: Not found or not owned by caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Active turn in progress (`PROCESSING`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/v1/queries/{id}:
+    get:
+      tags:
+        - 4. Queries
+      summary: 4.1 Get persisted query result snapshot
+      description: Returns the persisted bounded result, SQL, assumptions, metrics, and chart suggestion without rerunning SQL. Copy `queryId` from step 3.5.
+      operationId: getQuery
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Query snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QueryDetailResponse"
+        "404":
+          description: Not found or not owned by caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/v1/queries/{id}/export:
+    get:
+      tags:
+        - 4. Queries
+      summary: 4.2 Export persisted query results as CSV
+      description: Downloads RFC-4180 CSV with spreadsheet formula-injection neutralization (`=`, `+`, `-`, `@`, tab, CR prefixed with `'`).
+      operationId: exportQueryCsv
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: CSV attachment
+          content:
+            text/csv:
+              schema:
+                type: string
+        "404":
+          description: Not found or not owned by caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/v1/conversations/{id}/messages:
+    post:
+      tags:
+        - 3. Conversations
+      summary: 3.5 Send a message or clarification answer
+      description: |
+        Send `expectedVersion` matching the conversation's current `version` (e.g., `1` after rename, or `0` if not renamed).
+        Include a fresh UUID in `Idempotency-Key` per new turn (re-send the same UUID to test idempotent replay).
+        In mock LLM mode, `"Show analytics"` triggers `AWAITING_CLARIFICATION`; reply in the next turn with `"operation:LIST"` and then `"entity:orders"`.
+      operationId: sendMessage
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Client-generated UUID for safe retries
+          schema:
+            type: string
+            format: uuid
+            example: 11111111-1111-4111-8111-111111111111
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+            example:
+              content: Show analytics
+              expectedVersion: 1
+      responses:
+        "201":
+          description: Message processed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SendMessageResponse"
+        "404":
+          description: Conversation not found or not owned by caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Version conflict, active turn in progress, or idempotency key reused with different content
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+    get:
+      tags:
+        - 3. Conversations
+      summary: 3.6 List durable messages (keyset paginated)
+      operationId: listMessages
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: afterCreatedAt
+          in: query
+          required: false
+          description: ISO-8601 UTC cursor timestamp (must be paired with `afterId`)
+          schema:
+            type: string
+            format: date-time
+        - name: afterId
+          in: query
+          required: false
+          description: UUID cursor (must be paired with `afterCreatedAt`)
+          schema:
+            type: string
+            format: uuid
+        - name: size
+          in: query
+          required: false
+          description: Page size (default 20, max 100)
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Paginated message history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageListResponse"
+        "404":
+          description: Conversation not found or not owned by caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/v1/auth/refresh:
+    post:
+      tags:
+        - 2. Authentication
+      summary: 2.5 Rotate refresh cookie and issue new access JWT
+      description: Requires `X-XSRF-TOKEN` header, `querysense_csrf` cookie, and `querysense_refresh` cookie from login.
+      operationId: refresh
+      security:
+        - csrfToken: []
+      responses:
+        "200":
+          description: New access JWT issued and refresh cookie rotated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessSession"
+        "401":
+          description: Missing, expired, or replayed refresh cookie
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/v1/auth/logout:
+    post:
+      tags:
+        - 2. Authentication
+      summary: 2.6 Sign out and revoke refresh token family
+      description: Requires `X-XSRF-TOKEN` header and `querysense_csrf` cookie.
+      operationId: logout
+      security:
+        - csrfToken: []
+      responses:
+        "204":
+          description: Signed out and refresh cookie cleared
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-XSRF-TOKEN
+      description: Token from GET /api/v1/auth/csrf (must match the querysense_csrf cookie).
+
+  schemas:
+    CsrfResponse:
+      type: object
+      properties:
+        token:
+          type: string
+
+    RegistrationRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 12
+          maxLength: 72
+
+    CredentialsRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          maxLength: 72
+
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+
+    AccessSession:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+          format: int64
+        user:
+          $ref: "#/components/schemas/UserProfile"
+
+    CreateConversationRequest:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+
+    RenameConversationRequest:
+      type: object
+      required: [title, expectedVersion]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+
+    SendMessageRequest:
+      type: object
+      required: [content, expectedVersion]
+      properties:
+        content:
+          type: string
+          maxLength: 8000
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+
+    ConversationState:
+      type: string
+      enum:
+        - CREATED
+        - ANALYZING
+        - AWAITING_CLARIFICATION
+        - GENERATING_SQL
+        - VALIDATING
+        - EXECUTING
+        - COMPLETED
+        - FAILED
+
+    ConversationResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        version:
+          type: integer
+          format: int64
+        status:
+          $ref: "#/components/schemas/ConversationState"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ConversationListResponse:
+      type: object
+      properties:
+        conversations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationResponse"
+        hasMore:
+          type: boolean
+
+    MessageResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        turnId:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [USER, ASSISTANT]
+        content:
+          type: string
+        responseType:
+          type: string
+          nullable: true
+          enum: [NEEDS_CLARIFICATION, COMPLETED, UNSUPPORTED_QUERY, FAILED]
+        createdAt:
+          type: string
+          format: date-time
+
+    ClarificationOption:
+      type: object
+      properties:
+        id:
+          type: string
+          example: operation:LIST
+        label:
+          type: string
+          example: List
+
+    ClarificationQuestion:
+      type: object
+      nullable: true
+      properties:
+        field:
+          type: string
+          example: OPERATION
+        text:
+          type: string
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClarificationOption"
+
+    QueryColumnMeta:
+      type: object
+      properties:
+        name:
+          type: string
+          example: order_id
+        type:
+          type: string
+          enum: [STRING, DECIMAL, INTEGER, BOOLEAN, DATE, TIMESTAMP]
+
+    QueryResult:
+      type: object
+      nullable: true
+      properties:
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/QueryColumnMeta"
+        rows:
+          type: array
+          items:
+            type: array
+            items: {}
+        rowCount:
+          type: integer
+        truncated:
+          type: boolean
+        executionTimeMs:
+          type: integer
+          format: int64
+
+    QueryMetrics:
+      type: object
+      nullable: true
+      properties:
+        executionTimeMs:
+          type: integer
+          format: int64
+        totalProcessingTimeMs:
+          type: integer
+          format: int64
+        llmCalls:
+          type: integer
+        inputTokens:
+          type: integer
+          nullable: true
+        outputTokens:
+          type: integer
+          nullable: true
+        totalTokens:
+          type: integer
+          nullable: true
+
+    ChartSuggestion:
+      type: object
+      nullable: true
+      properties:
+        type:
+          type: string
+          enum: [BAR, LINE, PIE]
+        xColumn:
+          type: string
+        yColumn:
+          type: string
+
+    QueryDetailResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        status:
+          type: string
+        sql:
+          type: string
+          nullable: true
+        result:
+          $ref: "#/components/schemas/QueryResult"
+        assumptions:
+          type: array
+          items:
+            type: string
+        metrics:
+          $ref: "#/components/schemas/QueryMetrics"
+        suggestedChart:
+          $ref: "#/components/schemas/ChartSuggestion"
+        createdAt:
+          type: string
+          format: date-time
+
+    SendMessageResponse:
+      type: object
+      properties:
+        userMessage:
+          $ref: "#/components/schemas/MessageResponse"
+        assistantMessage:
+          $ref: "#/components/schemas/MessageResponse"
+        conversation:
+          $ref: "#/components/schemas/ConversationResponse"
+        clarification:
+          $ref: "#/components/schemas/ClarificationQuestion"
+        queryId:
+          type: string
+          format: uuid
+          nullable: true
+        sql:
+          type: string
+          nullable: true
+        result:
+          $ref: "#/components/schemas/QueryResult"
+        assumptions:
+          type: array
+          items:
+            type: string
+        metrics:
+          $ref: "#/components/schemas/QueryMetrics"
+        suggestedChart:
+          $ref: "#/components/schemas/ChartSuggestion"
+
+    MessageListResponse:
+      type: object
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageResponse"
+        hasMore:
+          type: boolean
+
+    FieldViolation:
+      type: object
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+
+    ApiError:
+      type: object
+      properties:
+        status:
+          type: integer
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - UNAUTHENTICATED
+            - INVALID_CREDENTIALS
+            - CSRF_INVALID
+            - ACCOUNT_EXISTS
+            - ACCESS_DENIED
+            - CORS_DENIED
+            - NOT_FOUND
+            - METHOD_NOT_ALLOWED
+            - NOT_ACCEPTABLE
+            - UNSUPPORTED_MEDIA_TYPE
+            - SESSION_VERSION_CONFLICT
+            - PROCESSING
+            - IDEMPOTENCY_CONFLICT
+            - INVALID_INTENT
+            - SQL_POLICY_VIOLATION
+            - RATE_LIMIT_EXCEEDED
+            - PROVIDER_RATE_LIMITED
+            - LLM_UNAVAILABLE
+            - DATABASE_EXECUTION_FAILED
+            - QUERY_TIMEOUT
+            - INTERNAL_ERROR
+            - HTTP_ERROR
+        message:
+          type: string
+        traceId:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldViolation"

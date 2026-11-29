@@ -3,11 +3,17 @@ package com.querysense.conversation;
 import com.querysense.analytics.clarification.ClarificationQuestion;
 import com.querysense.analytics.clarification.ClarificationResolution;
 import com.querysense.analytics.clarification.ClarificationService;
+import com.querysense.analytics.execution.ChartSuggestion;
+import com.querysense.analytics.execution.CsvExporter;
+import com.querysense.analytics.execution.QueryResult;
 import com.querysense.analytics.intent.IntentAnalysis;
 import com.querysense.analytics.intent.IntentExtractionService;
 import com.querysense.analytics.intent.QueryIntent;
 import com.querysense.common.web.ApiException;
 import com.querysense.common.web.ErrorCode;
+import com.querysense.orchestration.QueryOrchestrator;
+import com.querysense.orchestration.QueryOrchestrator.OrchestratedResult;
+import com.querysense.orchestration.QueryOrchestrator.QueryMetrics;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -18,6 +24,7 @@ import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Profile;
@@ -47,18 +54,20 @@ class ConversationService {
     private final ConversationCacheService cache;
     private final IntentExtractionService intentExtraction;
     private final ClarificationService clarification;
+    private final QueryOrchestrator orchestrator;
     private final ConversationSettings settings;
     private final Clock clock;
     private final TransactionTemplate transactions;
 
     ConversationService(ConversationRepository repository, ConversationCacheService cache,
                         IntentExtractionService intentExtraction, ClarificationService clarification,
-                        ConversationSettings settings, Clock clock,
+                        QueryOrchestrator orchestrator, ConversationSettings settings, Clock clock,
                         PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.cache = cache;
         this.intentExtraction = intentExtraction;
         this.clarification = clarification;
+        this.orchestrator = orchestrator;
         this.settings = settings;
         this.clock = clock;
         this.transactions = new TransactionTemplate(transactionManager);
@@ -73,7 +82,15 @@ class ConversationService {
                          String responseType, Instant createdAt) {}
 
     record MessageResult(MessageDetail userMessage, MessageDetail assistantMessage,
-                         ConversationDetail conversation, ClarificationQuestion clarification) {}
+                         ConversationDetail conversation, ClarificationQuestion clarification,
+                         UUID queryId, String sql, QueryResult result,
+                         List<String> assumptions, QueryMetrics metrics,
+                         ChartSuggestion suggestedChart) {}
+
+    record QueryDetail(UUID id, UUID conversationId, String status, String sql,
+                       QueryResult result, List<String> assumptions,
+                       QueryMetrics metrics, ChartSuggestion suggestedChart,
+                       Instant createdAt) {}
 
     record Page<T>(List<T> content, boolean hasMore) {}
 
@@ -170,10 +187,11 @@ class ConversationService {
             throw new ApiException(ErrorCode.IDEMPOTENCY_CONFLICT, duplicate);
         }
 
-        // ── Step 2: Intent extraction / clarification (NO open DB transaction) ──
+        // ── Step 2: Intent extraction / clarification / execution (NO open DB transaction) ──
+        long turnStartNanos = System.nanoTime();
         ProcessingResult result;
         try {
-            result = processUserMessage(content, lease);
+            result = processUserMessage(content, lease, turnStartNanos);
         } catch (Exception exception) {
             transactions.executeWithoutResult(status ->
                     releaseLeaseWithFailure(conversationId, userId, turnId, userMessageId, content, exception));
@@ -183,6 +201,25 @@ class ConversationService {
         // ── Step 3: Persist assistant response & release lease (Transaction 2) ──
         return transactions.execute(status ->
                 completeProcessing(conversationId, userId, turnId, userMessageId, content, result));
+    }
+
+    QueryDetail getQuery(UUID queryId, UUID userId) {
+        var row = repository.findQueryByIdAndOwner(queryId, userId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        var result = row.boundedResult() != null ? row.boundedResult().result() : null;
+        var chart = row.boundedResult() != null ? row.boundedResult().suggestedChart() : null;
+        return new QueryDetail(row.id(), row.conversationId(), row.status(), row.sqlTemplate(),
+                result, row.assumptions(), row.metrics(), chart, row.createdAt());
+    }
+
+    String exportQueryCsv(UUID queryId, UUID userId) {
+        var row = repository.findQueryByIdAndOwner(queryId, userId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        if (row.boundedResult() == null || row.boundedResult().result() == null) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+        repository.insertAuditEvent(userId, "CSV_EXPORTED", queryId, "SUCCESS", traceId());
+        return CsvExporter.toCsv(row.boundedResult().result());
     }
 
     Page<MessageDetail> listMessages(UUID conversationId, UUID userId,
@@ -245,14 +282,15 @@ class ConversationService {
 
     private record ProcessingResult(ClarificationResolution resolution, ConversationState nextState,
                                     String responseContent, String responseType,
-                                    ClarificationQuestion question) {}
+                                    ClarificationQuestion question, OrchestratedResult orchestrated) {}
 
     /**
      * Process the user message outside any database transaction.
      * Resumes pending clarification if the conversation was awaiting clarification,
      * otherwise extracts intent, applies follow-up merging, and starts clarification.
+     * Executes SQL only when clarification is COMPLETE.
      */
-    private ProcessingResult processUserMessage(String content, LeaseContext lease) {
+    private ProcessingResult processUserMessage(String content, LeaseContext lease, long turnStartNanos) {
         ClarificationResolution resolution;
         if (lease.previousState() == ConversationState.AWAITING_CLARIFICATION
                 && lease.pendingClarification() != null
@@ -265,12 +303,15 @@ class ConversationService {
         }
 
         return switch (resolution.status()) {
-            case COMPLETE -> new ProcessingResult(resolution, ConversationState.COMPLETED,
-                    formatCompletedResponse(resolution), "COMPLETED", null);
+            case COMPLETE -> {
+                OrchestratedResult orchestrated = orchestrator.run(resolution, turnStartNanos);
+                yield new ProcessingResult(resolution, ConversationState.COMPLETED,
+                        formatCompletedResponse(resolution, orchestrated), "COMPLETED", null, orchestrated);
+            }
             case QUESTION -> new ProcessingResult(resolution, ConversationState.AWAITING_CLARIFICATION,
-                    formatClarificationResponse(resolution), "NEEDS_CLARIFICATION", resolution.question());
+                    formatClarificationResponse(resolution), "NEEDS_CLARIFICATION", resolution.question(), null);
             case UNSUPPORTED, EXHAUSTED -> new ProcessingResult(resolution, ConversationState.FAILED,
-                    formatUnsupportedResponse(resolution), "UNSUPPORTED_QUERY", null);
+                    formatUnsupportedResponse(resolution), "UNSUPPORTED_QUERY", null, null);
         };
     }
 
@@ -294,11 +335,31 @@ class ConversationService {
         repository.insertMessage(assistantMessageId, conversationId, turnId, "ASSISTANT",
                 result.responseContent(), result.responseType(), null);
 
+        UUID queryId = UUID.randomUUID();
         var intent = result.resolution() != null ? result.resolution().intent() : null;
-        List<ClarificationResolution.Assumption> assumptions =
-                result.resolution() != null ? result.resolution().assumptions() : List.of();
-        repository.insertQueryRecord(UUID.randomUUID(), conversationId, userMessageId,
-                contentHash(content), queryStatus(result.responseType()), intent, assumptions);
+        OrchestratedResult orchestrated = result.orchestrated();
+        String sqlTemplate = orchestrated != null ? orchestrated.query().sql() : null;
+        var params = orchestrated != null ? orchestrated.query().parameters() : null;
+        var boundedSnapshot = orchestrated != null
+                ? new ConversationRepository.BoundedResultSnapshot(orchestrated.result(), orchestrated.suggestedChart())
+                : null;
+        List<String> assumptions = orchestrated != null
+                ? orchestrated.assumptions()
+                : (result.resolution() != null
+                        ? result.resolution().assumptions().stream()
+                                .map(a -> a.field() + "=" + a.value() + ": " + a.explanation()).toList()
+                        : List.of());
+        QueryMetrics metrics = orchestrated != null ? orchestrated.metrics() : null;
+
+        repository.insertQueryRecord(queryId, conversationId, userMessageId,
+                contentHash(content), queryStatus(result.responseType()), intent,
+                sqlTemplate, params, boundedSnapshot, assumptions, metrics);
+
+        if (orchestrated != null) {
+            repository.insertAuditEvent(userId, "QUERY_EXECUTED", queryId, "SUCCESS", traceId());
+        } else if ("UNSUPPORTED_QUERY".equals(result.responseType())) {
+            repository.insertAuditEvent(userId, "QUERY_UNSUPPORTED", queryId, "DENIED", traceId());
+        }
 
         ClarificationResolution durableClarification =
                 result.nextState() == ConversationState.AWAITING_CLARIFICATION ? result.resolution() : null;
@@ -316,7 +377,13 @@ class ConversationService {
                 .orElse(new MessageDetail(assistantMessageId, turnId, "ASSISTANT",
                         result.responseContent(), result.responseType(), clock.instant()));
 
-        return new MessageResult(userMsg, assistantMsg, toDetail(updatedRow), result.question());
+        return new MessageResult(userMsg, assistantMsg, toDetail(updatedRow), result.question(),
+                orchestrated != null ? queryId : null,
+                sqlTemplate,
+                orchestrated != null ? orchestrated.result() : null,
+                assumptions,
+                metrics,
+                orchestrated != null ? orchestrated.suggestedChart() : null);
     }
 
     private void releaseLeaseWithFailure(UUID conversationId, UUID userId, UUID turnId,
@@ -331,8 +398,17 @@ class ConversationService {
                 "An error occurred while processing your request. Please try again.",
                 "FAILED", null);
 
-        repository.insertQueryRecord(UUID.randomUUID(), conversationId, userMessageId,
-                contentHash(content), "FAILED", null, List.of());
+        UUID queryId = UUID.randomUUID();
+        repository.insertQueryRecord(queryId, conversationId, userMessageId,
+                contentHash(content), "FAILED", null, null, null, null, List.of(), null);
+
+        boolean policyViolation = exception instanceof ApiException apiEx
+                && apiEx.code() == ErrorCode.SQL_POLICY_VIOLATION;
+        repository.insertAuditEvent(userId,
+                policyViolation ? "QUERY_REJECTED" : "QUERY_FAILED",
+                queryId,
+                policyViolation ? "DENIED" : "FAILURE",
+                traceId());
 
         repository.releaseLease(conversationId, userId, turnId, ConversationState.FAILED, null)
                 .ifPresent(row -> cache.putFromRow(row, null));
@@ -356,22 +432,29 @@ class ConversationService {
                 .orElse(null);
         ClarificationQuestion question = row.state() == ConversationState.AWAITING_CLARIFICATION
                 && row.clarificationState() != null ? row.clarificationState().question() : null;
-        return new MessageResult(toMessageDetail(existingUserMsg), assistantMsg, toDetail(row), question);
+        var qh = repository.findQueryByClientMessage(conversationId, existingUserMsg.id()).orElse(null);
+        var queryResult = qh != null && qh.boundedResult() != null ? qh.boundedResult().result() : null;
+        var chart = qh != null && qh.boundedResult() != null ? qh.boundedResult().suggestedChart() : null;
+        return new MessageResult(toMessageDetail(existingUserMsg), assistantMsg, toDetail(row), question,
+                qh != null && "COMPLETED".equals(qh.status()) ? qh.id() : null,
+                qh != null ? qh.sqlTemplate() : null,
+                queryResult,
+                qh != null ? qh.assumptions() : List.of(),
+                qh != null ? qh.metrics() : null,
+                chart);
     }
 
     // ── Response formatting ───────────────────────────────────────────────
 
-    private static String formatCompletedResponse(ClarificationResolution resolution) {
-        var sb = new StringBuilder("I understand your query.");
-        if (!resolution.assumptions().isEmpty()) {
-            sb.append(" I made the following assumptions: ");
-            for (var assumption : resolution.assumptions()) {
-                sb.append(assumption.field()).append('=').append(assumption.value())
-                        .append(" (").append(assumption.explanation()).append("); ");
-            }
-        }
-        sb.append(" Your query is ready for SQL generation.");
-        return sb.toString();
+    private static String formatCompletedResponse(ClarificationResolution resolution,
+                                                  OrchestratedResult orchestrated) {
+        return "Query executed successfully (" + orchestrated.result().rowCount() + " rows returned in "
+                + orchestrated.result().executionTimeMs() + " ms).";
+    }
+
+    private static String traceId() {
+        String id = MDC.get("traceId");
+        return id != null ? id : "system";
     }
 
     private static String formatClarificationResponse(ClarificationResolution resolution) {

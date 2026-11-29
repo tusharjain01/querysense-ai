@@ -80,7 +80,28 @@ public class SqlGenerationService {
         return generate(intent);
     }
 
+    public record GenerationResult(GeneratedQuery query, com.querysense.llm.LlmResult.Usage usage) {}
+
     public GeneratedQuery generate(QueryIntent intent) {
+        return generateWithUsage(intent, null).query();
+    }
+
+    public GenerationResult generateWithUsage(QueryIntent intent) {
+        return generateWithUsage(intent, null);
+    }
+
+    public GenerationResult repairWithUsage(QueryIntent intent, String sanitizedError) {
+        if (sanitizedError == null || sanitizedError.isBlank()) {
+            throw new ApiException(ErrorCode.INVALID_INTENT);
+        }
+        String safeHint = sanitizedError.replaceAll("[\\r\\n]+", " ");
+        if (safeHint.length() > 200) {
+            safeHint = safeHint.substring(0, 200);
+        }
+        return generateWithUsage(intent, safeHint);
+    }
+
+    private GenerationResult generateWithUsage(QueryIntent intent, String repairHint) {
         if (intent == null || intent.operation() == null) {
             throw new ApiException(ErrorCode.INVALID_INTENT);
         }
@@ -103,7 +124,7 @@ public class SqlGenerationService {
             grain = validated.entity();
             allowedTables.add(grain);
         } else {
-            metricPlan = registry.resolve(validated.metric(), Set.copyOf(validated.dimensions()));
+            metricPlan = registry.resolve(validated.metric(), Set.copyOf(intent.dimensions()));
             grain = metricPlan.metric().grain();
             allowedTables.add(grain);
             metricPlan.joins().forEach(join -> {
@@ -123,13 +144,17 @@ public class SqlGenerationService {
         buildParameters(validated, metricPlan, parameters, parameterSpecs, systemAssumptions);
 
         String context = buildTrustedContext(validated, metricPlan, grain, allowedTables, parameterSpecs);
+        if (repairHint != null) {
+            context = context + "Repair instruction: Previous SQL failed with syntax/structure error ("
+                    + repairHint + "). Fix the SQL syntax while keeping all required parameters and approved views.\n";
+        }
         String summary = buildIntentSummary(validated);
 
-        SqlProposal proposal;
+        com.querysense.llm.LlmResult<SqlProposal> llmResult;
         try {
-            proposal = gateway.generateStructured(
+            llmResult = gateway.generateStructured(
                     new LlmRequest(LlmRequest.Template.SQL_GENERATION_V1, summary, context),
-                    SqlProposal.class).value();
+                    SqlProposal.class);
         } catch (LlmException exception) {
             ErrorCode code = switch (exception.reason()) {
                 case RATE_LIMITED -> ErrorCode.PROVIDER_RATE_LIMITED;
@@ -139,11 +164,13 @@ public class SqlGenerationService {
             throw new ApiException(code, exception);
         }
 
+        SqlProposal proposal = llmResult.value();
         validateProposal(proposal, validated, allowedTables, parameters);
 
         List<String> allAssumptions = new ArrayList<>(systemAssumptions);
         allAssumptions.addAll(proposal.assumptions());
-        return new GeneratedQuery(proposal.sql().strip(), parameters, allAssumptions, validated);
+        var generated = new GeneratedQuery(proposal.sql().strip(), parameters, allAssumptions, validated);
+        return new GenerationResult(generated, llmResult.usage());
     }
 
     private void buildParameters(QueryIntent intent, MetricPlan plan,

@@ -1,8 +1,11 @@
 package com.querysense.conversation;
 
 import com.querysense.analytics.clarification.ClarificationQuestion;
+import com.querysense.analytics.execution.ChartSuggestion;
+import com.querysense.analytics.execution.QueryResult;
 import com.querysense.common.web.ApiException;
 import com.querysense.common.web.ErrorCode;
+import com.querysense.orchestration.QueryOrchestrator.QueryMetrics;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -57,7 +60,10 @@ class ConversationController {
                            String responseType, Instant createdAt) {}
     record SendMessageResponse(MessageResponse userMessage, MessageResponse assistantMessage,
                                ConversationResponse conversation,
-                               ClarificationQuestion clarification) {}
+                               ClarificationQuestion clarification,
+                               UUID queryId, String sql, QueryResult result,
+                               java.util.List<String> assumptions,
+                               QueryMetrics metrics, ChartSuggestion suggestedChart) {}
     record ConversationListResponse(java.util.List<ConversationSummaryResponse> conversations,
                                     boolean hasMore) {}
     record ConversationSummaryResponse(UUID id, String title, long version, ConversationState status,
@@ -125,7 +131,13 @@ class ConversationController {
                 toMessageResponse(result.userMessage()),
                 toMessageResponse(result.assistantMessage()),
                 toResponse(result.conversation()),
-                result.clarification());
+                result.clarification(),
+                result.queryId(),
+                result.sql(),
+                result.result(),
+                result.assumptions(),
+                result.metrics(),
+                result.suggestedChart());
     }
 
     @GetMapping("/{id}/messages")

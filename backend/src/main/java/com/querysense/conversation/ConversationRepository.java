@@ -3,13 +3,19 @@ package com.querysense.conversation;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.querysense.analytics.clarification.ClarificationResolution;
+import com.querysense.analytics.execution.ChartSuggestion;
+import com.querysense.analytics.execution.QueryResult;
+import com.querysense.analytics.generation.QueryParameter;
 import com.querysense.analytics.intent.QueryIntent;
+import com.querysense.orchestration.QueryOrchestrator.QueryMetrics;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -196,17 +202,79 @@ class ConversationRepository {
                 timestamp(afterCreatedAt), afterId, limit);
     }
 
-    // ── Query history / intent snapshots ──────────────────────────────────
+    // ── Query history / intent snapshots / audit ──────────────────────────
+
+    record BoundedResultSnapshot(QueryResult result, ChartSuggestion suggestedChart) {}
+
+    record QueryHistoryRow(UUID id, UUID conversationId, String status, String sqlTemplate,
+                           BoundedResultSnapshot boundedResult, List<String> assumptions,
+                           QueryMetrics metrics, Instant createdAt) {}
 
     void insertQueryRecord(UUID id, UUID conversationId, UUID clientMessageId,
                            String requestHash, String status, QueryIntent intent,
-                           List<ClarificationResolution.Assumption> assumptions) {
+                           String sqlTemplate, List<QueryParameter> parameters,
+                           BoundedResultSnapshot boundedResult, List<String> assumptions,
+                           QueryMetrics metrics) {
+        Map<String, Object> paramMap = null;
+        if (parameters != null) {
+            paramMap = new LinkedHashMap<>();
+            for (var p : parameters) {
+                paramMap.put(p.name(), Map.of("type", p.type().name(), "value", p.value().toString()));
+            }
+        }
         jdbc.update("""
                 INSERT INTO app.query_history (id, conversation_id, client_message_id,
-                    request_hash, status, intent, assumptions)
-                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
+                    request_hash, status, intent, sql_template, parameters,
+                    bounded_result, assumptions, metrics)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb)
                 """, id, conversationId, clientMessageId, requestHash, status,
-                toJson(intent), toJson(assumptions));
+                toJson(intent), sqlTemplate, toJson(paramMap),
+                toJson(boundedResult), toJson(assumptions), toJson(metrics));
+    }
+
+    Optional<QueryHistoryRow> findQueryByIdAndOwner(UUID queryId, UUID userId) {
+        return jdbc.query("""
+                SELECT qh.id, qh.conversation_id, qh.status, qh.sql_template,
+                    qh.bounded_result, qh.assumptions, qh.metrics, qh.created_at
+                FROM app.query_history qh
+                JOIN app.conversations c ON c.id = qh.conversation_id
+                WHERE qh.id = ? AND c.user_id = ? AND c.deleted_at IS NULL
+                """, (row, idx) -> new QueryHistoryRow(
+                row.getObject("id", UUID.class),
+                row.getObject("conversation_id", UUID.class),
+                row.getString("status"),
+                row.getString("sql_template"),
+                parseJson(row.getString("bounded_result"), BoundedResultSnapshot.class),
+                parseStringList(row.getString("assumptions")),
+                parseJson(row.getString("metrics"), QueryMetrics.class),
+                instant(row, "created_at")),
+                queryId, userId).stream().findFirst();
+    }
+
+    Optional<QueryHistoryRow> findQueryByClientMessage(UUID conversationId, UUID clientMessageId) {
+        return jdbc.query("""
+                SELECT id, conversation_id, status, sql_template,
+                    bounded_result, assumptions, metrics, created_at
+                FROM app.query_history
+                WHERE conversation_id = ? AND client_message_id = ?
+                """, (row, idx) -> new QueryHistoryRow(
+                row.getObject("id", UUID.class),
+                row.getObject("conversation_id", UUID.class),
+                row.getString("status"),
+                row.getString("sql_template"),
+                parseJson(row.getString("bounded_result"), BoundedResultSnapshot.class),
+                parseStringList(row.getString("assumptions")),
+                parseJson(row.getString("metrics"), QueryMetrics.class),
+                instant(row, "created_at")),
+                conversationId, clientMessageId).stream().findFirst();
+    }
+
+    void insertAuditEvent(UUID userId, String action, UUID resourceId, String outcome, String traceId) {
+        String safeTrace = (traceId == null || traceId.isBlank()) ? "system" : traceId;
+        jdbc.update("""
+                INSERT INTO app.audit_events (id, user_id, action, resource_id, outcome, trace_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), userId, action, resourceId, outcome, safeTrace);
     }
 
     Optional<QueryIntent> findLatestResolvedIntent(UUID conversationId, UUID userId) {
@@ -284,6 +352,15 @@ class ConversationRepository {
             return json.readValue(raw, type);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("JSON deserialization failed for " + type.getSimpleName(), exception);
+        }
+    }
+
+    private List<String> parseStringList(String raw) {
+        if (raw == null) return List.of();
+        try {
+            return json.readValue(raw, json.getTypeFactory().constructCollectionType(List.class, String.class));
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("JSON deserialization failed for List<String>", exception);
         }
     }
 }
