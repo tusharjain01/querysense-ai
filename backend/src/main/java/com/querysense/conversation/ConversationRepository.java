@@ -1,0 +1,289 @@
+package com.querysense.conversation;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.querysense.analytics.clarification.ClarificationResolution;
+import com.querysense.analytics.intent.QueryIntent;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+@Profile("!smoke")
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+class ConversationRepository {
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
+
+    ConversationRepository(JdbcTemplate jdbc, ObjectMapper json) {
+        this.jdbc = jdbc;
+        this.json = json;
+    }
+
+    // ── Conversation ──────────────────────────────────────────────────────
+
+    record ConversationRow(UUID id, UUID userId, String title, long version, ConversationState state,
+                           UUID activeTurnId, Instant leaseUntil, Instant deletedAt,
+                           ClarificationResolution clarificationState,
+                           Instant createdAt, Instant updatedAt) {}
+
+    Optional<ConversationRow> insert(UUID id, UUID userId, String title) {
+        return jdbc.query("""
+                INSERT INTO app.conversations (id, user_id, title) VALUES (?, ?, ?)
+                RETURNING id, user_id, title, version, status, active_turn_id, lease_until,
+                    deleted_at, clarification_state, created_at, updated_at
+                """, this::mapConversation, id, userId, title)
+                .stream().findFirst();
+    }
+
+    Optional<ConversationRow> findByIdAndOwner(UUID id, UUID userId) {
+        return jdbc.query("""
+                SELECT id, user_id, title, version, status, active_turn_id, lease_until,
+                    deleted_at, clarification_state, created_at, updated_at
+                FROM app.conversations WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+                """, this::mapConversation, id, userId)
+                .stream().findFirst();
+    }
+
+    record ConversationSummary(UUID id, String title, long version, ConversationState state,
+                               Instant createdAt, Instant updatedAt) {}
+
+    List<ConversationSummary> listByOwner(UUID userId, Instant beforeUpdatedAt, UUID beforeId, int limit) {
+        if (beforeUpdatedAt == null) {
+            return jdbc.query("""
+                    SELECT id, title, version, status, created_at, updated_at
+                    FROM app.conversations WHERE user_id = ? AND deleted_at IS NULL
+                    ORDER BY updated_at DESC, id DESC LIMIT ?
+                    """, ConversationRepository::mapSummary, userId, limit);
+        }
+        return jdbc.query("""
+                SELECT id, title, version, status, created_at, updated_at
+                FROM app.conversations WHERE user_id = ? AND deleted_at IS NULL
+                    AND (updated_at, id) < (?, ?)
+                ORDER BY updated_at DESC, id DESC LIMIT ?
+                """, ConversationRepository::mapSummary, userId,
+                timestamp(beforeUpdatedAt), beforeId, limit);
+    }
+
+    /** Optimistic CAS rename. Returns the updated row on success, empty on version mismatch or not found. */
+    Optional<ConversationRow> rename(UUID id, UUID userId, String title, long expectedVersion) {
+        return jdbc.query("""
+                UPDATE app.conversations SET title = ?, version = version + 1,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND version = ?
+                RETURNING id, user_id, title, version, status, active_turn_id, lease_until,
+                    deleted_at, clarification_state, created_at, updated_at
+                """, this::mapConversation, title, id, userId, expectedVersion)
+                .stream().findFirst();
+    }
+
+    /** Soft delete. Returns 1 on success, 0 when not found, deleted, or active turn exists. */
+    int softDelete(UUID id, UUID userId) {
+        return jdbc.update("""
+                UPDATE app.conversations SET deleted_at = CURRENT_TIMESTAMP,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+                    AND active_turn_id IS NULL
+                """, id, userId);
+    }
+
+    /**
+     * Atomically acquire a processing lease. The CAS checks the expected version and
+     * verifies no active turn is already in progress.
+     */
+    int acquireLease(UUID conversationId, UUID userId, UUID turnId,
+                     Instant leaseUntil, long expectedVersion, ConversationState nextState) {
+        return jdbc.update("""
+                UPDATE app.conversations
+                SET status = ?, active_turn_id = ?, lease_until = ?,
+                    version = version + 1, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+                    AND version = ? AND active_turn_id IS NULL
+                """, nextState.name(), turnId, timestamp(leaseUntil),
+                conversationId, userId, expectedVersion);
+    }
+
+    /** Release the lease, update the conversation state and clarification snapshot, and return the updated row. */
+    Optional<ConversationRow> releaseLease(UUID conversationId, UUID userId, UUID turnId,
+                                           ConversationState nextState,
+                                           ClarificationResolution clarificationState) {
+        return jdbc.query("""
+                UPDATE app.conversations
+                SET status = ?, active_turn_id = NULL, lease_until = NULL,
+                    clarification_state = ?::jsonb,
+                    version = version + 1, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND user_id = ? AND active_turn_id = ?
+                RETURNING id, user_id, title, version, status, active_turn_id, lease_until,
+                    deleted_at, clarification_state, created_at, updated_at
+                """, this::mapConversation, nextState.name(), toJson(clarificationState),
+                conversationId, userId, turnId).stream().findFirst();
+    }
+
+    /** Release an expired lease for a specific conversation so it does not remain wedged. */
+    int releaseExpiredLease(UUID conversationId, UUID userId, Instant now) {
+        return jdbc.update("""
+                UPDATE app.conversations
+                SET status = 'FAILED', active_turn_id = NULL, lease_until = NULL,
+                    clarification_state = NULL,
+                    version = version + 1, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+                    AND active_turn_id IS NOT NULL AND lease_until < ?
+                """, conversationId, userId, timestamp(now));
+    }
+
+    // ── Messages ──────────────────────────────────────────────────────────
+
+    record MessageRow(UUID id, UUID conversationId, UUID turnId, String role,
+                      String content, String responseType, UUID idempotencyKey,
+                      Instant createdAt) {}
+
+    Optional<MessageRow> findByIdempotencyKey(UUID conversationId, UUID idempotencyKey) {
+        return jdbc.query("""
+                SELECT id, conversation_id, turn_id, role, content, response_type,
+                    idempotency_key, created_at
+                FROM app.messages WHERE conversation_id = ? AND idempotency_key = ?
+                """, ConversationRepository::mapMessage, conversationId, idempotencyKey)
+                .stream().findFirst();
+    }
+
+    Optional<MessageRow> findMessageByTurnAndRole(UUID conversationId, UUID turnId, String role) {
+        return jdbc.query("""
+                SELECT id, conversation_id, turn_id, role, content, response_type,
+                    idempotency_key, created_at
+                FROM app.messages WHERE conversation_id = ? AND turn_id = ? AND role = ?
+                LIMIT 1
+                """, ConversationRepository::mapMessage, conversationId, turnId, role)
+                .stream().findFirst();
+    }
+
+    void insertMessage(UUID id, UUID conversationId, UUID turnId, String role,
+                       String content, String responseType, UUID idempotencyKey) {
+        jdbc.update("""
+                INSERT INTO app.messages (id, conversation_id, turn_id, role, content,
+                    response_type, idempotency_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, id, conversationId, turnId, role, content, responseType, idempotencyKey);
+    }
+
+    List<MessageRow> listMessages(UUID conversationId, UUID userId,
+                                  Instant afterCreatedAt, UUID afterId, int limit) {
+        if (afterCreatedAt == null) {
+            return jdbc.query("""
+                    SELECT m.id, m.conversation_id, m.turn_id, m.role, m.content,
+                        m.response_type, m.idempotency_key, m.created_at
+                    FROM app.messages m JOIN app.conversations c ON c.id = m.conversation_id
+                    WHERE m.conversation_id = ? AND c.user_id = ? AND c.deleted_at IS NULL
+                    ORDER BY m.created_at, m.id LIMIT ?
+                    """, ConversationRepository::mapMessage, conversationId, userId, limit);
+        }
+        return jdbc.query("""
+                SELECT m.id, m.conversation_id, m.turn_id, m.role, m.content,
+                    m.response_type, m.idempotency_key, m.created_at
+                FROM app.messages m JOIN app.conversations c ON c.id = m.conversation_id
+                WHERE m.conversation_id = ? AND c.user_id = ? AND c.deleted_at IS NULL
+                    AND (m.created_at, m.id) > (?, ?)
+                ORDER BY m.created_at, m.id LIMIT ?
+                """, ConversationRepository::mapMessage, conversationId, userId,
+                timestamp(afterCreatedAt), afterId, limit);
+    }
+
+    // ── Query history / intent snapshots ──────────────────────────────────
+
+    void insertQueryRecord(UUID id, UUID conversationId, UUID clientMessageId,
+                           String requestHash, String status, QueryIntent intent,
+                           List<ClarificationResolution.Assumption> assumptions) {
+        jdbc.update("""
+                INSERT INTO app.query_history (id, conversation_id, client_message_id,
+                    request_hash, status, intent, assumptions)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
+                """, id, conversationId, clientMessageId, requestHash, status,
+                toJson(intent), toJson(assumptions));
+    }
+
+    Optional<QueryIntent> findLatestResolvedIntent(UUID conversationId, UUID userId) {
+        return jdbc.query("""
+                SELECT qh.intent
+                FROM app.query_history qh JOIN app.conversations c ON c.id = qh.conversation_id
+                WHERE qh.conversation_id = ? AND c.user_id = ? AND c.deleted_at IS NULL
+                    AND qh.status IN ('COMPLETED', 'NEEDS_CLARIFICATION')
+                    AND qh.intent IS NOT NULL
+                ORDER BY qh.created_at DESC, qh.id DESC LIMIT 1
+                """, (row, idx) -> parseJson(row.getString("intent"), QueryIntent.class),
+                conversationId, userId).stream().findFirst();
+    }
+
+    // ── Mappers ───────────────────────────────────────────────────────────
+
+    private ConversationRow mapConversation(ResultSet row, int idx) throws SQLException {
+        return new ConversationRow(
+                row.getObject("id", UUID.class),
+                row.getObject("user_id", UUID.class),
+                row.getString("title"),
+                row.getLong("version"),
+                ConversationState.valueOf(row.getString("status")),
+                row.getObject("active_turn_id", UUID.class),
+                instant(row, "lease_until"),
+                instant(row, "deleted_at"),
+                parseJson(row.getString("clarification_state"), ClarificationResolution.class),
+                instant(row, "created_at"),
+                instant(row, "updated_at"));
+    }
+
+    private static ConversationSummary mapSummary(ResultSet row, int idx) throws SQLException {
+        return new ConversationSummary(
+                row.getObject("id", UUID.class),
+                row.getString("title"),
+                row.getLong("version"),
+                ConversationState.valueOf(row.getString("status")),
+                instant(row, "created_at"),
+                instant(row, "updated_at"));
+    }
+
+    private static MessageRow mapMessage(ResultSet row, int idx) throws SQLException {
+        return new MessageRow(
+                row.getObject("id", UUID.class),
+                row.getObject("conversation_id", UUID.class),
+                row.getObject("turn_id", UUID.class),
+                row.getString("role"),
+                row.getString("content"),
+                row.getString("response_type"),
+                row.getObject("idempotency_key", UUID.class),
+                instant(row, "created_at"));
+    }
+
+    private static Instant instant(ResultSet row, String column) throws SQLException {
+        var value = row.getObject(column, OffsetDateTime.class);
+        return value == null ? null : value.toInstant();
+    }
+
+    private static OffsetDateTime timestamp(Instant instant) {
+        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
+    }
+
+    private String toJson(Object value) {
+        if (value == null) return null;
+        try {
+            return json.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("JSON serialization failed", exception);
+        }
+    }
+
+    private <T> T parseJson(String raw, Class<T> type) {
+        if (raw == null) return null;
+        try {
+            return json.readValue(raw, type);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("JSON deserialization failed for " + type.getSimpleName(), exception);
+        }
+    }
+}

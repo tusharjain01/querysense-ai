@@ -32,7 +32,19 @@ springdoc:
   override-with-generic-response: false
   remove-broken-reference-definitions: false
 
+spring.data.redis:
+  host: ${REDIS_HOST:127.0.0.1}
+  port: ${REDIS_PORT:6379}
+  connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
+  timeout: ${REDIS_COMMAND_TIMEOUT:2s}
+
 querysense:
+  conversation:
+    cache-ttl: ${CONVERSATION_CACHE_TTL:PT30M}
+    max-message-length: ${CONVERSATION_MAX_MESSAGE_LENGTH:8000}
+    page-size-default: ${CONVERSATION_PAGE_SIZE_DEFAULT:20}
+    page-size-max: ${CONVERSATION_PAGE_SIZE_MAX:100}
+    lease-duration: ${CONVERSATION_LEASE_DURATION:PT2M}
   semantic:
     metadata-timeout-seconds: ${SEMANTIC_METADATA_TIMEOUT_SECONDS:5}
     business-timezone: ${BUSINESS_TIMEZONE:}

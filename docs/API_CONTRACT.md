@@ -81,6 +81,24 @@ Phase 7 defines an internal JSON contract consumed by the backend. There is no i
 
 Phase 8 uses an internal continuation contract. A result has `status` (`QUESTION`, `COMPLETE`, `UNSUPPORTED`, or `EXHAUSTED`), `intent`, `question`, `ambiguities`, `assumptions`, `rounds`, and optional `issue`. For `QUESTION`, the partial intent is accompanied by one question with a field, text, and zero or more options. Each option has a stable `id` and a display `label`. For example, `{"id":"metric:REVENUE","label":"Revenue"}` can be selected without inference. Failed answers can report `INVALID_ANSWER`, `CONFLICTING_ANSWER`, or `PROVIDER_UNAVAILABLE` and preserve the prior intent. The engine only releases a completed intent when no ambiguities remain. See the [clarification engine guide](CLARIFICATION_ENGINE.md).
 
+## Conversation API (implemented in Phase 9)
+
+All routes below use `/api/v1/conversations` and require `Authorization: Bearer <token>`. Every lookup and mutation is scoped to the authenticated user (`404 NOT_FOUND` for non-owned or soft-deleted conversations).
+
+| Method | Path | Result |
+|---|---|---|
+| POST | `/conversations` | `201` with `{id,title,version,status,createdAt,updatedAt}` |
+| GET | `/conversations` | `200` keyset-paginated `{conversations:[...],hasMore}` (`beforeUpdatedAt`, `beforeId`, `size` default 20 max 100) |
+| GET | `/conversations/{id}` | `200` with conversation metadata/state (served via Redis cache with PostgreSQL rehydration) |
+| PATCH | `/conversations/{id}` | `200` rename `{title,expectedVersion}` (`409 SESSION_VERSION_CONFLICT` on stale version) |
+| DELETE | `/conversations/{id}` | `204` soft delete (`409 PROCESSING` if an active turn lease is held) |
+| POST | `/conversations/{id}/messages` | `201` with `{userMessage,assistantMessage,conversation,clarification}` (`{content,expectedVersion}`, optional `Idempotency-Key` UUID header) |
+| GET | `/conversations/{id}/messages` | `200` keyset-paginated `{messages:[...],hasMore}` (`afterCreatedAt`, `afterId`, `size`) |
+
+1. `POST /conversations/{id}/messages` checks `Idempotency-Key` (scoped per conversation) before acquiring the processing lease. Replaying the same key with the same `content` returns the stored turn result; reusing the key with different `content` returns `409 IDEMPOTENCY_CONFLICT`.
+2. Concurrent turns or stale `expectedVersion` values return `409 PROCESSING` or `409 SESSION_VERSION_CONFLICT`. Expired leases (`CONVERSATION_LEASE_DURATION`, default `PT2M`) are reclaimed automatically.
+3. No database transaction is held open during LLM intent extraction or clarification.
+
 ## Planned business API
 
 Business routes use `/api/v1` and JSON UTF-8. Success payloads are route-specific. UUIDs are strings, timestamps use ISO-8601 UTC, and decimal result values use strings to preserve precision. These routes will use the implemented bearer authentication boundary. Private resources require ownership (404 for non-owned resources). Pagination defaults to page 0, size 20, maximum 100, with stable sorting by creation time and ID.

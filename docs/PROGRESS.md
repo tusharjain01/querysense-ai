@@ -12,7 +12,7 @@ Updated after Phase 8 verification on 2026-11-29.
 | 6. Schema and semantic layer | VERIFIED | Review rerun: 40 unit/HTTP tests and 11 PostgreSQL Testcontainers tests; Compose configuration valid | — |
 | 7. Intent recognition | VERIFIED | Review rerun: 92 unit/HTTP tests and 12 PostgreSQL Testcontainers tests; 47 structured intent fixtures plus regression coverage | Live intent quality evaluation deferred |
 | 8. Clarification engine | VERIFIED | Review rerun: 112 unit/HTTP tests and 13 PostgreSQL Testcontainers tests; detector, policy, and multi-turn coverage | Live free-text quality evaluation deferred |
-| 9. Conversation management | NOT STARTED | — | — |
+| 9. Conversation management | VERIFIED | 117 unit/HTTP tests and 11 PostgreSQL + Redis Testcontainers integration tests in `ConversationManagementIT` | SQL generation/execution deferred to Phases 10–12 |
 | 10. SQL generation | NOT STARTED | — | — |
 | 11. SQL validation and security | NOT STARTED | — | — |
 | 12. Execution and orchestration | NOT STARTED | — | — |
