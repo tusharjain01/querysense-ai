@@ -56,6 +56,8 @@ npm run dev
 
 Open [the local frontend](http://127.0.0.1:5173) and select **Check connection**. The [backend readiness endpoint](http://127.0.0.1:8080/actuator/health/readiness) checks access to both Neon databases.
 
+After signing in and opening the workspace for the first time, take or skip the guided tour. It introduces natural-language analytics, the Schema Explorer, and the Business Glossary. Tour dismissal is saved for the account in the current browser.
+
 ## Verify authentication in the browser
 
 With both apps running, open [the registration page](http://127.0.0.1:5173/register), create a synthetic account, then sign in. The protected `/account` route loads the current profile. Reload the page to exercise refresh-cookie rotation, then select **Sign out** and confirm that revisiting `/account` redirects to sign-in. The frontend uses the Vite same-origin proxy. Production must use HTTPS and a backend-only signing key. See the [authentication API contract](docs/API_CONTRACT.md#authentication-api).

@@ -381,6 +381,23 @@ test('register, login, new chat, option & free-text clarification, results, relo
   await page.getByLabel('Password').fill('Playwright-Test-Password-123')
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).toHaveURL(/\/workspace/)
+  const tour = page.getByRole('dialog')
+  await expect(
+    tour.getByRole('heading', { name: 'Welcome to QuerySense AI' }),
+  ).toBeVisible()
+  await tour.getByRole('button', { name: 'Take the tour' }).click()
+  await expect(
+    tour.getByRole('heading', { name: 'Ask questions in plain English' }),
+  ).toBeVisible()
+  await tour.getByRole('button', { name: 'Next' }).click()
+  await expect(
+    tour.getByRole('link', { name: 'Open Schema Explorer' }),
+  ).toHaveAttribute('href', '/schema')
+  await tour.getByRole('button', { name: 'Next' }).click()
+  await expect(
+    tour.getByRole('link', { name: 'Open Business Glossary' }),
+  ).toHaveAttribute('href', '/schema?tab=glossary')
+  await tour.getByRole('button', { name: 'Finish tour' }).click()
 
   await page.getByRole('button', { name: /New conversation/i }).click()
   await page.getByRole('button', { name: 'Show analytics' }).click()
@@ -409,6 +426,7 @@ test('register, login, new chat, option & free-text clarification, results, relo
   // Reload preserves conversation
   await page.reload()
   await expect(page.getByText('Show analytics')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   // Navigate to Phase 14 pages
   await page.getByRole('link', { name: 'History' }).click()
@@ -432,6 +450,11 @@ test('recovers from transient provider error on retry', async ({ page }) => {
   await page.getByLabel('Password').fill('Playwright-Test-Password-123')
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).toHaveURL(/\/workspace/)
+  const tour = page.getByRole('dialog')
+  await expect(
+    tour.getByRole('heading', { name: 'Welcome to QuerySense AI' }),
+  ).toBeVisible()
+  await tour.getByRole('button', { name: 'Skip tour' }).click()
 
   await page.getByRole('button', { name: /New conversation/i }).click()
   await page.getByRole('button', { name: 'Show analytics' }).click()

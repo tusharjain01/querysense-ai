@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
+import { useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { workspaceErrorMessage } from '@/features/workspace/workspaceApi'
 import { AppNavHeader } from './AppNavHeader'
@@ -9,7 +10,21 @@ import { getApprovedSchema, getBusinessGlossary } from './insightsApi'
 type Tab = 'tables' | 'glossary'
 
 export function SchemaExplorerPage() {
-  const [tab, setTab] = useState<Tab>('tables')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tab: Tab =
+    searchParams.get('tab') === 'glossary' ? 'glossary' : 'tables'
+
+  function setTab(next: Tab) {
+    setSearchParams(
+      (current) => {
+        const params = new URLSearchParams(current)
+        if (next === 'glossary') params.set('tab', next)
+        else params.delete('tab')
+        return params
+      },
+      { replace: true },
+    )
+  }
   const [filter, setFilter] = useState('')
 
   const schemaQuery = useQuery({

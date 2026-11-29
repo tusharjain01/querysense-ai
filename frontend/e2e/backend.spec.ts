@@ -17,7 +17,13 @@ test('real backend registration, clarification, results and reload', async ({
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).toHaveURL(/\/workspace/)
+  const tour = page.getByRole('dialog')
+  await expect(
+    tour.getByRole('heading', { name: 'Welcome to QuerySense AI' }),
+  ).toBeVisible()
+  await tour.getByRole('button', { name: 'Skip tour' }).click()
   await page.getByRole('button', { name: /New conversation/i }).click()
+  await expect(page.getByText(/Status: CREATED/)).toBeVisible()
   await page.getByRole('button', { name: 'Show analytics' }).click()
   const clarification = page.getByRole('region', {
     name: 'Clarification required',

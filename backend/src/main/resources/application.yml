@@ -57,6 +57,9 @@ querysense:
     max-rounds: ${CLARIFICATION_MAX_ROUNDS:4}
   llm:
     provider: ${LLM_PROVIDER:mock}
+    fallback: ${LLM_FALLBACK:none}
+    groq-api-key: ${GROQ_API_KEY:}
+    groq-model: ${GROQ_MODEL:}
     timeout: ${LLM_REQUEST_TIMEOUT:PT10S}
     total-timeout: ${LLM_TOTAL_TIMEOUT:PT25S}
     max-attempts: ${LLM_MAX_ATTEMPTS:2}

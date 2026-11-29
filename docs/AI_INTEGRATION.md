@@ -29,6 +29,12 @@ Set `LLM_PROVIDER=gemini` to select the cloud provider. The project pins Spring 
 
 ## Resilience and telemetry
 
+### Optional Groq fallback
+
+Keep `LLM_PROVIDER=gemini` and set `LLM_FALLBACK=groq`, `GROQ_API_KEY`, and `GROQ_MODEL` in the backend environment. The configured Groq model must support JSON Object Mode. Keys and model IDs stay server-side. Requests that fall back send their prompt and trusted context to Groq. [Groq API compatibility](https://console.groq.com/docs/openai) · [Groq structured outputs](https://console.groq.com/docs/structured-outputs)
+
+The gateway tries Groq once after a Gemini rate limit, timeout, temporary outage, or open circuit, provided a full attempt fits the shared timeout budget. When deciding whether to retry Gemini, the gateway reserves time for the fallback attempt. Each provider has its own circuit breaker and usage metrics. Both responses use the same structured validation. The default `LLM_FALLBACK=none` retains the Gemini-only behavior. Recreate the backend container after changing the environment.
+
 | Variable | Default | Behavior |
 |---|---|---|
 | `LLM_REQUEST_TIMEOUT` | `PT10S` | SDK HTTP call deadline per attempt |

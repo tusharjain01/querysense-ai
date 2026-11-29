@@ -5,6 +5,7 @@ import { Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { logout } from '@/features/auth/authClient'
+import { FirstSignInTour } from '@/features/onboarding/FirstSignInTour'
 import { useAuthStore } from '@/features/auth/authStore'
 import { ChatPane } from './ChatPane'
 import { ConversationSidebar } from './ConversationSidebar'
@@ -185,6 +186,9 @@ export function WorkspacePage() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-background text-foreground">
+      {session && (
+        <FirstSignInTour key={session.user.id} userId={session.user.id} />
+      )}
       {sidebarOpen && (
         <div className="hidden md:flex">
           <ConversationSidebar

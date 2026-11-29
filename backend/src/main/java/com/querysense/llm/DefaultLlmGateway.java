@@ -33,9 +33,18 @@ final class DefaultLlmGateway implements LlmGateway {
     private final Validator validator;
     private final CircuitBreaker breaker;
     private final MeterRegistry meters;
+    private final Fallback fallback;
+
+    record Fallback(LlmProvider provider, CircuitBreaker breaker) {}
 
     DefaultLlmGateway(LlmProvider provider, LlmSettings settings, ObjectMapper mapper,
                       Validator validator, CircuitBreaker breaker, MeterRegistry meters) {
+        this(provider, settings, mapper, validator, breaker, meters, null);
+    }
+
+    DefaultLlmGateway(LlmProvider provider, LlmSettings settings, ObjectMapper mapper,
+                      Validator validator, CircuitBreaker breaker, MeterRegistry meters, Fallback fallback) {
+        this.fallback = fallback;
         this.provider = provider;
         this.settings = settings;
         this.prompts = new PromptResources();
@@ -104,36 +113,71 @@ final class DefaultLlmGateway implements LlmGateway {
         }
         String instructions = prompts.instructions(request.template()) + "\n\n" + request.trustedContext() + format;
         long deadline = System.nanoTime() + settings.totalTimeout().toNanos();
+        try {
+            return primary(request, instructions, structured, deadline);
+        } catch (LlmException exception) {
+            if (fallback == null || !canFailOver(exception) || Thread.currentThread().isInterrupted()
+                    || deadline - System.nanoTime() < settings.timeout().toNanos()) {
+                throw exception;
+            }
+            try {
+                meters.counter("querysense.llm.failover", "reason", exception.reason().name()).increment();
+                return invoke(fallback.provider(), fallback.breaker(), request, instructions, structured);
+            } catch (LlmException fallbackFailure) {
+                if (fallbackFailure.reason() == CIRCUIT_OPEN
+                        || fallbackFailure.reason() == LlmException.Reason.MISCONFIGURED
+                        || fallbackFailure.reason() == REJECTED) {
+                    throw exception;
+                }
+                throw fallbackFailure;
+            }
+        }
+    }
+
+    private static boolean canFailOver(LlmException failure) {
+        return failure.retryable() || failure.reason() == CIRCUIT_OPEN
+                || failure.reason() == LlmException.Reason.RATE_LIMITED;
+    }
+
+    private LlmResult<String> primary(LlmRequest request, String instructions, boolean structured, long deadline) {
+        long fallbackReserve = fallback == null ? 0 : settings.timeout().toNanos();
         for (int attempt = 1; ; attempt++) {
             try {
-                return breaker.executeSupplier(() -> call(request, instructions, structured));
-            } catch (CallNotPermittedException exception) {
-                meters.counter("querysense.llm.calls.blocked", "provider", provider.name()).increment();
-                throw new LlmException(CIRCUIT_OPEN);
+                return invoke(provider, breaker, request, instructions, structured);
             } catch (LlmException exception) {
                 if (!exception.retryable() || attempt >= settings.maxAttempts() || Thread.currentThread().isInterrupted()) {
                     throw exception;
                 }
-                long retryBudget = settings.retryDelay().toNanos() + settings.timeout().toNanos();
+                long retryBudget = settings.retryDelay().toNanos() + settings.timeout().toNanos() + fallbackReserve;
                 if (deadline - System.nanoTime() < retryBudget) {
                     throw exception;
                 }
                 backoff();
-                if (deadline - System.nanoTime() < settings.timeout().toNanos()) {
+                if (deadline - System.nanoTime() < settings.timeout().toNanos() + fallbackReserve) {
                     throw exception;
                 }
             }
         }
     }
 
-    private LlmResult<String> call(LlmRequest request, String instructions, boolean structured) {
+    private LlmResult<String> invoke(LlmProvider selected, CircuitBreaker circuit, LlmRequest request,
+                                     String instructions, boolean structured) {
+        try {
+            return circuit.executeSupplier(() -> call(selected, request, instructions, structured));
+        } catch (CallNotPermittedException exception) {
+            meters.counter("querysense.llm.calls.blocked", "provider", selected.name()).increment();
+            throw new LlmException(CIRCUIT_OPEN);
+        }
+    }
+
+    private LlmResult<String> call(LlmProvider provider, LlmRequest request, String instructions, boolean structured) {
         Timer.Sample sample = Timer.start(meters);
         String outcome = "unexpected_error";
         try {
             var result = provider.complete(request.template(), instructions, request.userInput(), structured);
-            countTokens("input", result.usage().inputTokens());
-            countTokens("output", result.usage().outputTokens());
-            countTokens("total", result.usage().totalTokens());
+            countTokens(provider, "input", result.usage().inputTokens());
+            countTokens(provider, "output", result.usage().outputTokens());
+            countTokens(provider, "total", result.usage().totalTokens());
             if (result.value() == null || result.value().isBlank() || result.value().length() > MAX_RESPONSE_CHARS) {
                 throw new LlmException(INVALID_RESPONSE);
             }
@@ -147,7 +191,7 @@ final class DefaultLlmGateway implements LlmGateway {
         }
     }
 
-    private void countTokens(String direction, Integer tokens) {
+    private void countTokens(LlmProvider provider, String direction, Integer tokens) {
         if (tokens != null && tokens >= 0) {
             meters.counter("querysense.llm.tokens", "provider", provider.name(), "direction", direction).increment(tokens);
         }
