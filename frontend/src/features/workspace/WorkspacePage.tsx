@@ -279,7 +279,25 @@ export function WorkspacePage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1">
+            <Link
+              to="/history"
+              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              History
+            </Link>
+            <Link
+              to="/schema"
+              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              Schema
+            </Link>
+            <Link
+              to="/settings"
+              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              Settings
+            </Link>
             <Button
               type="button"
               variant="ghost"

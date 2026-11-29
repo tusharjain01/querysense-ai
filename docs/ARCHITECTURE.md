@@ -63,3 +63,8 @@ Conversation persists across requests; each query run has its own status. Unsupp
 
 ## Deployment boundaries
 Browser talks only to API (same-origin reverse proxy in deployment). App DB credentials cannot access analytics; analytics reader cannot access app DB. Migration credentials separate. LLM receives approved schema and minimal intent, not raw records. CI uses mock provider. Prefer modular monolith; add separate services only after measured need.
+
+## Phase 14 Additions — Query History, Schema Explorer & Observability
+- **Audit & Retention (`com.querysense.audit`, `com.querysense.retention`)**: `AuditService` records security/lifecycle events to `app.audit_events` and structured logs without secrets or result rows. `RetentionService` runs scheduled cleanup (`querysense.retention.*`) to null expired `bounded_result` snapshots and prune expired `query_history` and `audit_events` rows (`V4__audit_retention_and_history_indexes.sql`).
+- **Observability (Micrometer + Actuator)**: Low-cardinality metrics cover request outcomes (`querysense.requests`), clarification rounds (`querysense.clarification.rounds`), LLM attempts/tokens/circuit blocks (`querysense.llm.*`), database query duration (`querysense.db.query.duration`), SQL AST policy failures (`querysense.sql.validation.failures`), and Redis cache behavior (`querysense.cache.access`). Non-health Actuator endpoints (`/actuator/metrics/**`, `/actuator/info`, `/actuator/prometheus/**`) require JWT authentication.
+- **Schema Explorer & History UI**: React routes `/history`, `/schema`, and `/settings` expose owner-scoped paginated query history with measured metrics, the approved `analytics.*` schema/glossary, and local UI preferences.

@@ -9,6 +9,9 @@ import {
   SignInPage,
 } from '@/features/auth/AuthRoutes'
 import { ConnectivityPage } from '@/features/connectivity/ConnectivityPage'
+import { QueryHistoryPage } from '@/features/insights/QueryHistoryPage'
+import { SchemaExplorerPage } from '@/features/insights/SchemaExplorerPage'
+import { SettingsPage } from '@/features/insights/SettingsPage'
 import { WorkspacePage } from '@/features/workspace/WorkspacePage'
 
 export function App() {
@@ -33,6 +36,9 @@ export function App() {
           <Route path="/register" element={<RegistrationPage />} />
           <Route element={<RequireAuth />}>
             <Route path="/workspace" element={<WorkspacePage />} />
+            <Route path="/history" element={<QueryHistoryPage />} />
+            <Route path="/schema" element={<SchemaExplorerPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
             <Route path="/account" element={<AccountPage />} />
           </Route>
         </Route>

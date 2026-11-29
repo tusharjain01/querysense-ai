@@ -57,7 +57,8 @@ class SqlSecurityIT {
 
         loadSchema(ownerJdbc("app", APP_OWNER, APP_OWNER_PASSWORD),
                 "app/V1__application_tables.sql", "app/V2__login_rate_limits.sql",
-                "app/V3__conversation_idempotency.sql");
+                "app/V3__conversation_idempotency.sql",
+                "app/V4__audit_retention_and_history_indexes.sql");
         loadSchema(ownerJdbc("analytics", ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD),
                 "analytics/V1__analytics_tables_and_views.sql");
 

@@ -120,6 +120,17 @@ Business routes use `/api/v1` and JSON UTF-8. Success payloads are route-specifi
 | GET | /schema/metrics | metric definitions |
 | GET | /schema/dimensions | dimensions |
 
+### Phase 14 Implemented Endpoints (Authenticated)
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/queries` | Paginated, owner-scoped query history (`page`, `size`, `search`, `status`, `from`, `to`) |
+| GET | `/api/v1/queries/{id}` | Persisted query detail snapshot, SQL, assumptions, and measured `metrics` |
+| GET | `/api/v1/queries/{id}/export` | CSV export with formula-injection protection |
+| GET | `/api/v1/schema` | Approved `analytics.*` views, columns, types, primary keys, and FK->PK relationships |
+| GET | `/api/v1/schema/glossary` | Approved business metrics and dimensions with descriptions, grains, and synonyms |
+| GET | `/actuator/metrics/**` | Authenticated Micrometer metrics (health probes at `/actuator/health/**` remain public) |
+
 Conversation create optional title; server defaults title. PATCH body title,expectedVersion.
 
 ## Message request (one of three variants)

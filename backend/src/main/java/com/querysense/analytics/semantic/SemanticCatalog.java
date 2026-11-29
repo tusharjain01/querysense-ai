@@ -191,6 +191,26 @@ final class SemanticCatalog {
         return Map.copyOf(result);
     }
 
+    Map<String, List<String>> metricSynonyms() {
+        return synonymsByTarget(SemanticConfig.Targets::metrics);
+    }
+
+    Map<String, List<String>> dimensionSynonyms() {
+        return synonymsByTarget(SemanticConfig.Targets::dimensions);
+    }
+
+    private Map<String, List<String>> synonymsByTarget(Function<SemanticConfig.Targets, Set<String>> selector) {
+        var grouped = new HashMap<String, List<String>>();
+        synonyms.forEach((phrase, targets) -> {
+            for (String targetId : selector.apply(targets)) {
+                grouped.computeIfAbsent(targetId, ignored -> new ArrayList<>()).add(phrase);
+            }
+        });
+        grouped.values().forEach(list -> list.sort(String::compareTo));
+        return grouped.entrySet().stream()
+                .collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> List.copyOf(e.getValue())));
+    }
+
     private static List<String> words(String text) {
         return WORD.matcher(text.toLowerCase(Locale.ROOT)).results().map(match -> match.group()).toList();
     }

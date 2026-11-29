@@ -9,11 +9,13 @@ import com.querysense.analytics.execution.QueryResult;
 import com.querysense.analytics.intent.IntentAnalysis;
 import com.querysense.analytics.intent.IntentExtractionService;
 import com.querysense.analytics.intent.QueryIntent;
+import com.querysense.audit.AuditService;
 import com.querysense.common.web.ApiException;
 import com.querysense.common.web.ErrorCode;
 import com.querysense.orchestration.QueryOrchestrator;
 import com.querysense.orchestration.QueryOrchestrator.OrchestratedResult;
 import com.querysense.orchestration.QueryOrchestrator.QueryMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -58,11 +60,14 @@ class ConversationService {
     private final ConversationSettings settings;
     private final Clock clock;
     private final TransactionTemplate transactions;
+    private final MeterRegistry meters;
+    private final AuditService audit;
 
     ConversationService(ConversationRepository repository, ConversationCacheService cache,
                         IntentExtractionService intentExtraction, ClarificationService clarification,
                         QueryOrchestrator orchestrator, ConversationSettings settings, Clock clock,
-                        PlatformTransactionManager transactionManager) {
+                        PlatformTransactionManager transactionManager,
+                        MeterRegistry meters, AuditService audit) {
         this.repository = repository;
         this.cache = cache;
         this.intentExtraction = intentExtraction;
@@ -71,6 +76,8 @@ class ConversationService {
         this.settings = settings;
         this.clock = clock;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.meters = meters;
+        this.audit = audit;
     }
 
     // ── DTOs ──────────────────────────────────────────────────────────────
@@ -203,6 +210,54 @@ class ConversationService {
                 completeProcessing(conversationId, userId, turnId, userMessageId, content, result));
     }
 
+    record QueryHistoryItem(UUID id, UUID conversationId, String conversationTitle, String status,
+                            String sql, QueryMetrics metrics, Instant createdAt) {}
+
+    record QueryHistoryPage(List<QueryHistoryItem> items, int page, int size,
+                            long totalElements, int totalPages, boolean hasMore) {}
+
+    private static final java.util.Set<String> QUERY_HISTORY_STATUSES = java.util.Set.of(
+            "PROCESSING", "NEEDS_CLARIFICATION", "COMPLETED", "UNSUPPORTED_QUERY", "FAILED");
+
+    QueryHistoryPage listQueries(UUID userId, String search, String status,
+                                 Instant from, Instant to, int page, Integer size) {
+        if (page < 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        String normalizedStatus = null;
+        if (status != null && !status.isBlank()) {
+            normalizedStatus = status.trim().toUpperCase(java.util.Locale.ROOT);
+            if (!QUERY_HISTORY_STATUSES.contains(normalizedStatus)) {
+                throw new ApiException(ErrorCode.INVALID_REQUEST);
+            }
+        }
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        String safeSearch = (search != null && !search.isBlank()) ? search.trim() : null;
+        if (safeSearch != null && safeSearch.length() > 200) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        int pageSize = clampPageSize(size);
+        long offsetLong = (long) page * pageSize;
+        if (offsetLong > Integer.MAX_VALUE) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        long total = repository.countQueriesByOwner(userId, safeSearch, normalizedStatus, from, to);
+        var items = total == 0
+                ? List.<QueryHistoryItem>of()
+                : repository.listQueriesByOwner(userId, safeSearch, normalizedStatus, from, to,
+                                pageSize, (int) offsetLong)
+                        .stream()
+                        .map(row -> new QueryHistoryItem(row.id(), row.conversationId(),
+                                row.conversationTitle(), row.status(), row.sqlTemplate(),
+                                row.metrics(), row.createdAt()))
+                        .toList();
+        int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / pageSize);
+        boolean hasMore = (page + 1L) * pageSize < total;
+        return new QueryHistoryPage(items, page, pageSize, total, totalPages, hasMore);
+    }
+
     QueryDetail getQuery(UUID queryId, UUID userId) {
         var row = repository.findQueryByIdAndOwner(queryId, userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
@@ -218,7 +273,7 @@ class ConversationService {
         if (row.boundedResult() == null || row.boundedResult().result() == null) {
             throw new ApiException(ErrorCode.NOT_FOUND);
         }
-        repository.insertAuditEvent(userId, "CSV_EXPORTED", queryId, "SUCCESS", traceId());
+        audit.record(userId, "CSV_EXPORTED", queryId, AuditService.Outcome.SUCCESS);
         return CsvExporter.toCsv(row.boundedResult().result());
     }
 
@@ -355,10 +410,16 @@ class ConversationService {
                 contentHash(content), queryStatus(result.responseType()), intent,
                 sqlTemplate, params, boundedSnapshot, assumptions, metrics);
 
+        meters.counter("querysense.requests", "outcome", result.responseType()).increment();
+        if (result.resolution() != null) {
+            meters.summary("querysense.clarification.rounds", "outcome", result.responseType())
+                    .record(result.resolution().rounds());
+        }
+
         if (orchestrated != null) {
-            repository.insertAuditEvent(userId, "QUERY_EXECUTED", queryId, "SUCCESS", traceId());
+            audit.record(userId, "QUERY_EXECUTED", queryId, AuditService.Outcome.SUCCESS);
         } else if ("UNSUPPORTED_QUERY".equals(result.responseType())) {
-            repository.insertAuditEvent(userId, "QUERY_UNSUPPORTED", queryId, "DENIED", traceId());
+            audit.record(userId, "QUERY_UNSUPPORTED", queryId, AuditService.Outcome.DENIED);
         }
 
         ClarificationResolution durableClarification =
@@ -402,13 +463,13 @@ class ConversationService {
         repository.insertQueryRecord(queryId, conversationId, userMessageId,
                 contentHash(content), "FAILED", null, null, null, null, List.of(), null);
 
+        meters.counter("querysense.requests", "outcome", "FAILED").increment();
         boolean policyViolation = exception instanceof ApiException apiEx
                 && apiEx.code() == ErrorCode.SQL_POLICY_VIOLATION;
-        repository.insertAuditEvent(userId,
+        audit.record(userId,
                 policyViolation ? "QUERY_REJECTED" : "QUERY_FAILED",
                 queryId,
-                policyViolation ? "DENIED" : "FAILURE",
-                traceId());
+                policyViolation ? AuditService.Outcome.DENIED : AuditService.Outcome.FAILURE);
 
         repository.releaseLease(conversationId, userId, turnId, ConversationState.FAILED, null)
                 .ifPresent(row -> cache.putFromRow(row, null));

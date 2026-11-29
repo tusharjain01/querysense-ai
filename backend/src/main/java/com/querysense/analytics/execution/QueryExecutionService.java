@@ -6,6 +6,9 @@ import com.querysense.analytics.generation.QueryParameter;
 import com.querysense.analytics.validation.ValidatedQuery;
 import com.querysense.common.web.ApiException;
 import com.querysense.common.web.ErrorCode;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.ResultSet;
@@ -20,6 +23,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -45,29 +49,47 @@ public class QueryExecutionService {
     private final NamedParameterJdbcTemplate analyticsJdbc;
     private final TransactionTemplate readOnlyTransactions;
     private final int maxRows;
+    private final MeterRegistry meters;
 
+    public QueryExecutionService(
+            NamedParameterJdbcTemplate analyticsJdbc,
+            JdbcTransactionManager analyticsTransactions,
+            int maxRows) {
+        this(analyticsJdbc, analyticsTransactions, maxRows, new SimpleMeterRegistry());
+    }
+
+    @Autowired
     public QueryExecutionService(
             @Qualifier("analyticsJdbcTemplate") NamedParameterJdbcTemplate analyticsJdbc,
             @Qualifier("analyticsTransactionManager") JdbcTransactionManager analyticsTransactions,
-            @Value("${querysense.analytics.max-rows:101}") int maxRows) {
+            @Value("${querysense.analytics.max-rows:101}") int maxRows,
+            MeterRegistry meters) {
         this.analyticsJdbc = analyticsJdbc;
         this.readOnlyTransactions = new TransactionTemplate(analyticsTransactions);
         this.readOnlyTransactions.setReadOnly(true);
         this.maxRows = Math.max(2, maxRows);
+        this.meters = meters;
     }
 
     public QueryResult execute(ValidatedQuery query) {
         Objects.requireNonNull(query, "ValidatedQuery is required");
         MapSqlParameterSource params = bindParameters(query.parameters());
         long startNanos = System.nanoTime();
+        Timer.Sample sample = Timer.start(meters);
+        String outcome = "error";
         try {
-            return readOnlyTransactions.execute(status ->
+            QueryResult result = readOnlyTransactions.execute(status ->
                     analyticsJdbc.query(query.sql(), params,
                             (ResultSetExtractor<QueryResult>) rs -> mapResultSet(rs, startNanos)));
+            outcome = "success";
+            return result;
         } catch (QueryTimeoutException exception) {
+            outcome = "timeout";
             throw new ApiException(ErrorCode.QUERY_TIMEOUT, exception);
         } catch (DataAccessException exception) {
             throw new ApiException(ErrorCode.DATABASE_EXECUTION_FAILED, exception);
+        } finally {
+            sample.stop(meters.timer("querysense.db.query.duration", "outcome", outcome));
         }
     }
 

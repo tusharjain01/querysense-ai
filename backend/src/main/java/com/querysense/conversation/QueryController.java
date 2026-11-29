@@ -21,6 +21,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -41,6 +42,20 @@ class QueryController {
                                QueryResult result, List<String> assumptions,
                                QueryMetrics metrics, ChartSuggestion suggestedChart,
                                Instant createdAt) {}
+
+    @GetMapping
+    @Operation(summary = "List paginated query history owned by the authenticated user")
+    ConversationService.QueryHistoryPage list(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant to,
+            @AuthenticationPrincipal Jwt principal) {
+        return service.listQueries(UUID.fromString(principal.getSubject()),
+                search, status, from, to, page, size);
+    }
 
     @GetMapping("/{id}")
     @Operation(summary = "Get persisted query result snapshot and metadata")

@@ -43,8 +43,31 @@ public class SchemaRegistryService {
         return current.dimensions;
     }
 
+    public record CatalogSnapshot(String version, java.time.ZoneId businessTimezone, AnalyticsSchema schema,
+                                  Map<String, Metric> metrics, Map<String, Dimension> dimensions,
+                                  Map<String, List<String>> metricSynonyms,
+                                  Map<String, List<String>> dimensionSynonyms) {}
+
+    public CatalogSnapshot snapshot() {
+        var snap = current;
+        return new CatalogSnapshot(snap.version, snap.timezone, snap.schema, snap.metrics, snap.dimensions,
+                snap.metricSynonyms(), snap.dimensionSynonyms());
+    }
+
     public java.time.ZoneId businessTimezone() {
         return current.timezone;
+    }
+
+    public String catalogVersion() {
+        return current.version;
+    }
+
+    public Map<String, List<String>> metricSynonyms() {
+        return current.metricSynonyms();
+    }
+
+    public Map<String, List<String>> dimensionSynonyms() {
+        return current.dimensionSynonyms();
     }
 
     public AnalyticsSchema.Column resolveColumn(String grain, ColumnRef column) {

@@ -57,8 +57,13 @@ import net.sf.jsqlparser.statement.select.FromItem;
 import net.sf.jsqlparser.statement.select.Join;
 import net.sf.jsqlparser.statement.select.Limit;
 import net.sf.jsqlparser.statement.select.OrderByElement;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import net.sf.jsqlparser.statement.select.PlainSelect;
 import net.sf.jsqlparser.statement.select.SelectItem;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Profile;
@@ -76,7 +81,7 @@ import org.springframework.stereotype.Service;
 @Profile("!smoke")
 @EnableConfigurationProperties(SqlValidationSettings.class)
 public class SqlValidationService {
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SqlValidationService.class);
+    private static final Logger log = LoggerFactory.getLogger(SqlValidationService.class);
     private static final Pattern SAFE_ALIAS = Pattern.compile("[a-z][a-z0-9_]*");
     private static final Set<String> ALLOWED_FUNCTIONS = Set.of(
             "sum", "count", "avg", "min", "max", "date_trunc", "coalesce", "round");
@@ -86,18 +91,39 @@ public class SqlValidationService {
     private final IntentExtractionService intentExtraction;
     private final SqlValidationSettings settings;
     private final int maxResults;
+    private final MeterRegistry meters;
 
     public SqlValidationService(SchemaRegistryService registry,
                                 IntentExtractionService intentExtraction,
                                 SqlValidationSettings settings,
-                                @Value("${querysense.intent.max-results}") int maxResults) {
+                                int maxResults) {
+        this(registry, intentExtraction, settings, maxResults, new SimpleMeterRegistry());
+    }
+
+    @Autowired
+    public SqlValidationService(SchemaRegistryService registry,
+                                IntentExtractionService intentExtraction,
+                                SqlValidationSettings settings,
+                                @Value("${querysense.intent.max-results}") int maxResults,
+                                MeterRegistry meters) {
         this.registry = registry;
         this.intentExtraction = intentExtraction;
         this.settings = settings;
         this.maxResults = maxResults;
+        this.meters = meters;
     }
 
     public ValidatedQuery validate(GeneratedQuery generated) {
+        try {
+            return validateInternal(generated);
+        } catch (ApiException exception) {
+            meters.counter("querysense.sql.validation.failures",
+                    "reason", exception.code().name().toLowerCase(Locale.ROOT)).increment();
+            throw exception;
+        }
+    }
+
+    private ValidatedQuery validateInternal(GeneratedQuery generated) {
         if (generated == null || generated.sql().isBlank()) {
             throw new ApiException(ErrorCode.SQL_POLICY_VIOLATION);
         }

@@ -81,6 +81,9 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, AUTH_PATH + "/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, AUTH_PATH + "/register", AUTH_PATH + "/login",
                                 AUTH_PATH + "/refresh", AUTH_PATH + "/logout").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers("/actuator/metrics", "/actuator/metrics/**", "/actuator/info",
+                                "/actuator/prometheus", "/actuator/prometheus/**").authenticated()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
                 .exceptionHandling(configurer -> configurer

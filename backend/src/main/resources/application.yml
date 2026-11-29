@@ -79,6 +79,12 @@ querysense:
       allow-credentials: ${API_CORS_ALLOW_CREDENTIALS:false}
   health:
     database-query-timeout-seconds: ${HEALTH_DB_QUERY_TIMEOUT_SECONDS:2}
+  retention:
+    enabled: ${RETENTION_ENABLED:true}
+    history-max-age: ${RETENTION_HISTORY_MAX_AGE:P90D}
+    result-snapshot-max-age: ${RETENTION_RESULT_SNAPSHOT_MAX_AGE:P30D}
+    audit-max-age: ${RETENTION_AUDIT_MAX_AGE:P180D}
+    cleanup-interval: ${RETENTION_CLEANUP_INTERVAL:PT1H}
 
 management:
   health:
@@ -87,7 +93,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,metrics,info
       discovery:
         enabled: false
   endpoint:

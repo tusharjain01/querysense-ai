@@ -3,6 +3,7 @@ package com.querysense.conversation;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.querysense.analytics.clarification.ClarificationResolution;
 import com.querysense.analytics.intent.QueryIntent;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,13 +29,15 @@ class ConversationCacheService {
     private final ConversationRepository repository;
     private final ConversationSettings settings;
     private final ObjectMapper json;
+    private final MeterRegistry meters;
 
     ConversationCacheService(StringRedisTemplate redis, ConversationRepository repository,
-                             ConversationSettings settings, ObjectMapper json) {
+                             ConversationSettings settings, ObjectMapper json, MeterRegistry meters) {
         this.redis = redis;
         this.repository = repository;
         this.settings = settings;
         this.json = json;
+        this.meters = meters;
     }
 
     record CachedState(UUID conversationId, UUID userId, String title, ConversationState state,
@@ -52,10 +55,13 @@ class ConversationCacheService {
             if (raw != null) {
                 var cached = json.readValue(raw, CachedState.class);
                 if (cached != null && userId.equals(cached.userId())) {
+                    meters.counter("querysense.cache.access", "result", "hit").increment();
                     return Optional.of(cached);
                 }
             }
+            meters.counter("querysense.cache.access", "result", "miss").increment();
         } catch (Exception exception) {
+            meters.counter("querysense.cache.access", "result", "error").increment();
             log.atWarn().addKeyValue("conversationId", conversationId)
                     .log("conversation.cache.read_failed");
         }

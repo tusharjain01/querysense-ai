@@ -104,3 +104,9 @@ Date / phase / changed files / decisions / commands and actual results / manual 
 - **Live verification** — On 2026-11-29, the opt-in `GeminiLiveIT` passed against the model configured in `.env`. A synthetic structured request returned the expected status through the Spring AI gateway.
 - **Review verification** — On 2026-11-29, Java 21 `./mvnw clean verify` passed 35 unit/HTTP tests and 10 PostgreSQL Testcontainers tests. New regression tests covered circuit recovery on rate limiting, interruption of the transient failure streak, and unexpected adapter failure metrics. The live test was skipped in this run.
 - **Limitations** — The live smoke test covers one request. Quota and sustained throughput remain unverified. Circuit state and usage counters are per process. Phase 5 exposes no prompt endpoint and ships only the synthetic provider-check template.
+
+## Phase 14 report
+
+- **Query History & Schema Explorer** — Added owner-scoped paginated `GET /api/v1/queries` (`page`, `size`, `search`, `status`, `from`, `to`) and read-only `GET /api/v1/schema` and `GET /api/v1/schema/glossary` backed by `SchemaRegistryService`.
+- **Observability, Audit & Retention** — Added Micrometer instrumentation (`querysense.requests`, `querysense.clarification.rounds`, `querysense.db.query.duration`, `querysense.sql.validation.failures`, `querysense.cache.access`) alongside existing `querysense.llm.*` metrics, protected `/actuator/metrics/**`, `/actuator/info`, and `/actuator/prometheus/**` behind JWT auth, added `AuditService` structured + DB audit events, and implemented `RetentionService` + `V4__audit_retention_and_history_indexes.sql`.
+- **Frontend** — Built `/history` (`QueryHistoryPage`), `/schema` (`SchemaExplorerPage`), and `/settings` (`SettingsPage`) displaying measured query metadata, approved catalog details, and local UI preferences.

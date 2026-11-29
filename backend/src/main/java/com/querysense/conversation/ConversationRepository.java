@@ -269,14 +269,6 @@ class ConversationRepository {
                 conversationId, clientMessageId).stream().findFirst();
     }
 
-    void insertAuditEvent(UUID userId, String action, UUID resourceId, String outcome, String traceId) {
-        String safeTrace = (traceId == null || traceId.isBlank()) ? "system" : traceId;
-        jdbc.update("""
-                INSERT INTO app.audit_events (id, user_id, action, resource_id, outcome, trace_id)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, UUID.randomUUID(), userId, action, resourceId, outcome, safeTrace);
-    }
-
     Optional<QueryIntent> findLatestResolvedIntent(UUID conversationId, UUID userId) {
         return jdbc.query("""
                 SELECT qh.intent
@@ -287,6 +279,75 @@ class ConversationRepository {
                 ORDER BY qh.created_at DESC, qh.id DESC LIMIT 1
                 """, (row, idx) -> parseJson(row.getString("intent"), QueryIntent.class),
                 conversationId, userId).stream().findFirst();
+    }
+
+    record QueryHistorySummaryRow(UUID id, UUID conversationId, String conversationTitle, String status,
+                                  String sqlTemplate, QueryMetrics metrics, Instant createdAt) {}
+
+    List<QueryHistorySummaryRow> listQueriesByOwner(UUID userId, String search, String status,
+                                                    Instant from, Instant to, int limit, int offset) {
+        var sql = new StringBuilder("""
+                SELECT qh.id, qh.conversation_id, c.title AS conversation_title,
+                    qh.status, qh.sql_template, qh.metrics, qh.created_at
+                FROM app.query_history qh JOIN app.conversations c ON c.id = qh.conversation_id
+                """);
+        var args = new java.util.ArrayList<Object>();
+        appendQueryFilters(sql, args, userId, search, status, from, to);
+        sql.append(" ORDER BY qh.created_at DESC, qh.id DESC LIMIT ? OFFSET ?");
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query(sql.toString(), (row, idx) -> new QueryHistorySummaryRow(
+                row.getObject("id", UUID.class),
+                row.getObject("conversation_id", UUID.class),
+                row.getString("conversation_title"),
+                row.getString("status"),
+                row.getString("sql_template"),
+                parseJson(row.getString("metrics"), QueryMetrics.class),
+                instant(row, "created_at")), args.toArray());
+    }
+
+    long countQueriesByOwner(UUID userId, String search, String status, Instant from, Instant to) {
+        var sql = new StringBuilder("""
+                SELECT COUNT(*)
+                FROM app.query_history qh JOIN app.conversations c ON c.id = qh.conversation_id
+                """);
+        var args = new java.util.ArrayList<Object>();
+        appendQueryFilters(sql, args, userId, search, status, from, to);
+        Long total = jdbc.queryForObject(sql.toString(), Long.class, args.toArray());
+        return total == null ? 0L : total;
+    }
+
+    private static void appendQueryFilters(StringBuilder sql, List<Object> args, UUID userId,
+                                           String search, String status, Instant from, Instant to) {
+        sql.append(" WHERE c.user_id = ? AND c.deleted_at IS NULL");
+        args.add(userId);
+        if (status != null && !status.isBlank()) {
+            sql.append(" AND qh.status = ?");
+            args.add(status);
+        }
+        if (from != null) {
+            sql.append(" AND qh.created_at >= ?");
+            args.add(timestamp(from));
+        }
+        if (to != null) {
+            sql.append(" AND qh.created_at <= ?");
+            args.add(timestamp(to));
+        }
+        if (search != null && !search.isBlank()) {
+            String pattern = "%" + escapeLike(search.trim()) + "%";
+            sql.append("""
+                     AND (c.title ILIKE ? ESCAPE '\\'
+                          OR COALESCE(qh.sql_template, '') ILIKE ? ESCAPE '\\'
+                          OR COALESCE(qh.intent::text, '') ILIKE ? ESCAPE '\\')
+                    """);
+            args.add(pattern);
+            args.add(pattern);
+            args.add(pattern);
+        }
+    }
+
+    private static String escapeLike(String input) {
+        return input.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     // ── Mappers ───────────────────────────────────────────────────────────

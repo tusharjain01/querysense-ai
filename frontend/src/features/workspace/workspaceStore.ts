@@ -29,13 +29,43 @@ function applyTheme(theme: Theme) {
   }
 }
 
+function readStoredNumber(key: string, fallback: number): number {
+  if (typeof window === 'undefined' || !window.localStorage) return fallback
+  const raw = window.localStorage.getItem(key)
+  const parsed = raw ? Number(raw) : NaN
+  return Number.isFinite(parsed) && parsed >= 10 && parsed <= 100 ? parsed : fallback
+}
+
+function readStoredBoolean(key: string, fallback: boolean): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return fallback
+  const raw = window.localStorage.getItem(key)
+  if (raw === 'true') return true
+  if (raw === 'false') return false
+  return fallback
+}
+
+function writeStored(key: string, value: string) {
+  if (
+    typeof window !== 'undefined' &&
+    window.localStorage &&
+    typeof window.localStorage.setItem === 'function'
+  ) {
+    window.localStorage.setItem(key, value)
+  }
+}
+
 type WorkspaceUiState = {
   theme: Theme
+  historyPageSize: number
+  showSqlByDefault: boolean
   sidebarOpen: boolean
   mobileDrawerOpen: boolean
   activeConversationId: string | null
   turnOutcomes: Record<string, SendMessageOutcome>
   toggleTheme: () => void
+  setTheme: (theme: Theme) => void
+  setHistoryPageSize: (size: number) => void
+  setShowSqlByDefault: (show: boolean) => void
   setSidebarOpen: (open: boolean) => void
   setMobileDrawerOpen: (open: boolean) => void
   setActiveConversationId: (id: string | null) => void
@@ -45,6 +75,8 @@ type WorkspaceUiState = {
 
 export const useWorkspaceStore = create<WorkspaceUiState>((set) => ({
   theme: initialTheme(),
+  historyPageSize: readStoredNumber('querysense-history-page-size', 20),
+  showSqlByDefault: readStoredBoolean('querysense-show-sql', true),
   sidebarOpen: true,
   mobileDrawerOpen: false,
   activeConversationId: null,
@@ -55,6 +87,19 @@ export const useWorkspaceStore = create<WorkspaceUiState>((set) => ({
       applyTheme(next)
       return { theme: next }
     }),
+  setTheme: (theme) => {
+    applyTheme(theme)
+    set({ theme })
+  },
+  setHistoryPageSize: (size) => {
+    const clamped = Math.min(100, Math.max(10, size))
+    writeStored('querysense-history-page-size', String(clamped))
+    set({ historyPageSize: clamped })
+  },
+  setShowSqlByDefault: (showSqlByDefault) => {
+    writeStored('querysense-show-sql', String(showSqlByDefault))
+    set({ showSqlByDefault })
+  },
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
   setMobileDrawerOpen: (mobileDrawerOpen) => set({ mobileDrawerOpen }),
   setActiveConversationId: (activeConversationId) =>

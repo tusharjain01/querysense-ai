@@ -80,7 +80,8 @@ class ConversationManagementIT {
         bootstrap();
         loadSchema(ownerJdbc("app", APP_OWNER, APP_OWNER_PASSWORD),
                 "app/V1__application_tables.sql", "app/V2__login_rate_limits.sql",
-                "app/V3__conversation_idempotency.sql");
+                "app/V3__conversation_idempotency.sql",
+                "app/V4__audit_retention_and_history_indexes.sql");
         loadSchema(ownerJdbc("analytics", ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD),
                 "analytics/V1__analytics_tables_and_views.sql");
         properties(registry, "app", APP_RUNTIME, APP_PASSWORD, APP_OWNER, APP_OWNER_PASSWORD);
@@ -557,6 +558,110 @@ class ConversationManagementIT {
         assertThat(ConversationState.AWAITING_CLARIFICATION.acceptsMessage()).isTrue();
         assertThat(ConversationState.COMPLETED.acceptsMessage()).isTrue();
         assertThat(ConversationState.FAILED.acceptsMessage()).isTrue();
+    }
+
+    @Autowired
+    private com.querysense.retention.RetentionService retentionService;
+
+    @Test
+    void queryHistorySchemaGlossaryActuatorAndRetentionWorkEndToEnd() throws Exception {
+        String ownerToken = registerAndLogin();
+        String otherToken = registerAndLogin();
+
+        // Unauthenticated requests to Phase 14 endpoints and non-health Actuator are rejected.
+        mvc.perform(get("/api/v1/queries")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/schema")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/schema/glossary")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized());
+
+        // Owner runs a completed query.
+        var created = mvc.perform(post("/api/v1/conversations")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Revenue Q3\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        String convId = field(created, "id");
+        long version = json.readTree(created.getResponse().getContentAsString()).path("version").asLong();
+
+        var turn1 = mvc.perform(post("/api/v1/conversations/" + convId + "/messages")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "content", "Show analytics",
+                                "expectedVersion", version,
+                                "idempotencyKey", UUID.randomUUID().toString()))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.assistantMessage.responseType").value("NEEDS_CLARIFICATION"))
+                .andReturn();
+        long versionAfterTurn1 = json.readTree(turn1.getResponse().getContentAsString())
+                .path("conversation").path("version").asLong();
+
+        var turn2 = mvc.perform(post("/api/v1/conversations/" + convId + "/messages")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "content", "operation:LIST",
+                                "expectedVersion", versionAfterTurn1,
+                                "idempotencyKey", UUID.randomUUID().toString()))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.assistantMessage.responseType").value("NEEDS_CLARIFICATION"))
+                .andReturn();
+        long versionAfterTurn2 = json.readTree(turn2.getResponse().getContentAsString())
+                .path("conversation").path("version").asLong();
+
+        mvc.perform(post("/api/v1/conversations/" + convId + "/messages")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "content", "entity:orders",
+                                "expectedVersion", versionAfterTurn2,
+                                "idempotencyKey", UUID.randomUUID().toString()))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.assistantMessage.responseType").value("COMPLETED"));
+
+        // Owner sees paginated, filtered history; another user sees none.
+        mvc.perform(get("/api/v1/queries")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .param("page", "0")
+                        .param("size", "10")
+                        .param("status", "COMPLETED")
+                        .param("search", "Revenue"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].conversationTitle").value("Revenue Q3"))
+                .andExpect(jsonPath("$.totalElements").value(1));
+
+        mvc.perform(get("/api/v1/queries")
+                        .header("Authorization", "Bearer " + otherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+
+        // Approved schema and glossary endpoints return catalog metadata.
+        mvc.perform(get("/api/v1/schema")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tables").isArray())
+                .andExpect(jsonPath("$.relationships").isArray());
+
+        mvc.perform(get("/api/v1/schema/glossary")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.metrics").isArray())
+                .andExpect(jsonPath("$.dimensions").isArray());
+
+        // Authenticated Actuator metrics endpoint exposes recorded Phase 14 Micrometer metrics.
+        mvc.perform(get("/actuator/metrics/querysense.requests")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk());
+        mvc.perform(get("/actuator/metrics/querysense.db.query.duration")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk());
+
+        // Retention service runs cleanly against PostgreSQL with V4 runtime permissions.
+        var summary = retentionService.pruneExpiredRecords(java.time.Instant.now());
+        assertThat(summary.snapshotsCleared()).isZero();
+        assertThat(summary.historyDeleted()).isZero();
+        assertThat(summary.auditDeleted()).isZero();
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
