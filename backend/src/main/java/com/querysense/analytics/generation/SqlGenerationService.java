@@ -40,6 +40,7 @@ import org.springframework.stereotype.Service;
 @Service
 @Profile("!smoke")
 public class SqlGenerationService {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SqlGenerationService.class);
     private static final Pattern NAMED_PARAM = Pattern.compile("(?<!:):([a-z][a-z0-9_]*)");
     private static final Pattern ANALYTICS_COLUMN = Pattern.compile("\\banalytics\\.([a-z][a-z0-9_]*)\\.([a-z][a-z0-9_]*)\\b");
     private static final Pattern ANALYTICS_TABLE = Pattern.compile("\\banalytics\\.([a-z][a-z0-9_]*)\\b");
@@ -291,6 +292,7 @@ public class SqlGenerationService {
         if (FORBIDDEN_SCHEMA.matcher(lower).find()
                 || FORBIDDEN_KEYWORDS.matcher(lower).find()
                 || UNQUALIFIED_FROM_OR_JOIN.matcher(lower).find()) {
+            log.atWarn().log("sql.generation.rejected_forbidden_or_unqualified");
             throw new ApiException(ErrorCode.INVALID_INTENT);
         }
 
@@ -328,6 +330,8 @@ public class SqlGenerationService {
         Set<String> expectedNames = expectedParams.stream().map(QueryParameter::name)
                 .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         if (!sqlParams.equals(expectedNames)) {
+            log.atWarn().addKeyValue("expected", expectedNames).addKeyValue("actual", sqlParams)
+                    .log("sql.generation.parameter_mismatch");
             throw new ApiException(ErrorCode.INVALID_INTENT);
         }
 

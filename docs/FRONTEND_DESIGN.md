@@ -18,4 +18,12 @@ TanStack Query for conversations/messages/results/history/schema; invalidate aff
 Tabs Table/Chart/SQL. Table always available, dynamic typed columns, sorting/pagination on bounded snapshot; decimal display preserve precision. Chart only if compatible: one numeric value KPI, category+numeric bar, time+numeric line, small nonnegative distribution pie; no chart for unsuitable results. Convert to number only for plotting with precision warning if necessary. SQL copy template; assumptions and measured metrics; null displayed as em dash, empty result distinct from error. Export authorized snapshot via backend; no hardcoded real-mode rows. Show mock-mode badge and label benchmark illustrations.
 
 ## Quality
-Keyboard/focus navigation, screen-reader announcements for new answers, reduced motion, mobile horizontal table scroll, contrast and loading/empty/error states. Vitest + React Testing Library for components; Playwright for login, clarification, follow-up, reload, export and errors. Run npm ci, lint, typecheck, test, build. No actual UI has been implemented by this specification.
+Keyboard/focus navigation, screen-reader announcements for new answers, reduced motion, mobile horizontal table scroll, contrast and loading/empty/error states. Vitest + React Testing Library for components; Playwright for login, clarification, follow-up, reload, export and errors. Run npm ci, lint, typecheck, test, build.
+
+## Running and verifying the workspace (Phase 13)
+
+1. Start PostgreSQL and Redis (`docker compose up -d --wait`) and the backend API in deterministic mock LLM mode (`cd backend && ./mvnw spring-boot:run`).
+2. Start the frontend dev server (`cd frontend && npm ci && npm run dev`) and open `http://127.0.0.1:5173`.
+3. Register or sign in at `/login` to enter `/workspace`.
+4. Click an example prompt (e.g., `"Show analytics"`), answer the clarification options (`List` -> `Orders`), inspect the **Table** (sort/paginate), **Chart**, and **SQL** (highlight/copy) tabs, click **Export CSV**, and reload the page to verify conversation history is preserved.
+5. Run automated checks from `frontend/`: `npm run format:check && npm run lint && npm run typecheck && npm test && npm run build`. With both backend and Vite running, run Playwright via `npx playwright test`.

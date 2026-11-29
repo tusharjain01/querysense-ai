@@ -13,12 +13,17 @@ services:
       retries: 10
 
   backend:
-    profiles: ["backend"]
+    profiles: ["backend", "app"]
     build:
       context: ./backend
+    depends_on:
+      redis:
+        condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: dev
       SERVER_ADDRESS: 0.0.0.0
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
       DATABASE_URL:
       APP_DB_URL:
       ANALYTICS_DB_URL:
@@ -52,6 +57,10 @@ services:
       LLM_CIRCUIT_WAIT:
       LLM_MAX_INPUT_CHARS:
       LLM_MAX_OUTPUT_TOKENS:
+      CONVERSATION_CACHE_TTL:
+      CONVERSATION_LEASE_DURATION:
+      ANALYTICS_QUERY_TIMEOUT_SECONDS:
+      ANALYTICS_MAX_ROWS:
     ports:
       - "127.0.0.1:8080:8080"
     healthcheck:
@@ -60,6 +69,16 @@ services:
       timeout: 5s
       retries: 6
       start_period: 30s
+
+  frontend:
+    profiles: ["frontend", "app"]
+    build:
+      context: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:80"
 
 volumes:
   redis-data:

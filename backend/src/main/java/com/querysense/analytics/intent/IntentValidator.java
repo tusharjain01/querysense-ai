@@ -25,6 +25,7 @@ import static com.querysense.analytics.intent.IntentAnalysis.Status.*;
 import static com.querysense.analytics.intent.IntentAnalysis.UnsupportedReason.*;
 
 final class IntentValidator {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(IntentValidator.class);
     private static final ColumnRef ORDER_DATE = new ColumnRef("orders", "order_date");
     private static final ColumnRef STATUS = new ColumnRef("orders", "status");
     private static final Set<String> ORDER_STATUSES = Set.of("COMPLETED", "PENDING", "CANCELLED");
@@ -347,6 +348,9 @@ final class IntentValidator {
     }
 
     static ApiException invalid() {
+        var frame = StackWalker.getInstance().walk(s -> s.skip(1).findFirst().orElse(null));
+        log.atWarn().addKeyValue("caller", frame != null ? frame.getMethodName() + ":" + frame.getLineNumber() : "unknown")
+                .log("intent.validation.rejected");
         return new ApiException(ErrorCode.INVALID_INTENT);
     }
 }

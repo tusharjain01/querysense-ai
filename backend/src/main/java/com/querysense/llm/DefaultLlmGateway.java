@@ -13,6 +13,8 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jakarta.validation.Validator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.converter.BeanOutputConverter;
 
 import static com.querysense.llm.LlmException.Reason.CIRCUIT_OPEN;
@@ -21,6 +23,7 @@ import static com.querysense.llm.LlmException.Reason.REJECTED;
 import static com.querysense.llm.LlmException.Reason.UNAVAILABLE;
 
 final class DefaultLlmGateway implements LlmGateway {
+    private static final Logger log = LoggerFactory.getLogger(DefaultLlmGateway.class);
     private static final int MAX_RESPONSE_CHARS = 65_536;
     private static final int MAX_CONTEXT_CHARS = 16_384;
     private final LlmProvider provider;
@@ -59,6 +62,7 @@ final class DefaultLlmGateway implements LlmGateway {
         }
         String format = new BeanOutputConverter<>(type).getFormat();
         var response = generate(request, "\n\n" + format, true);
+        String payload = stripMarkdownFence(response.value());
         try {
             T value = mapper.readerFor(type)
                     .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
@@ -67,12 +71,28 @@ final class DefaultLlmGateway implements LlmGateway {
                             DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS,
                             DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                     .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-                    .readValue(response.value());
-            if (value == null || !validator.validate(value).isEmpty()) {
+                    .readValue(payload);
+            if (value == null) {
+                log.atWarn().addKeyValue("type", type.getSimpleName()).log("llm.structured.null_value");
+                throw new LlmException(INVALID_RESPONSE);
+            }
+            var violations = validator.validate(value);
+            if (!violations.isEmpty()) {
+                log.atWarn().addKeyValue("type", type.getSimpleName())
+                        .addKeyValue("fields", violations.stream().map(v -> v.getPropertyPath().toString()).toList())
+                        .log("llm.structured.validation_failed");
                 throw new LlmException(INVALID_RESPONSE);
             }
             return response.withValue(value);
         } catch (JsonProcessingException exception) {
+            String raw = response.value();
+            var loc = exception.getLocation();
+            log.atWarn().addKeyValue("type", type.getSimpleName())
+                    .addKeyValue("error", exception.getClass().getSimpleName())
+                    .addKeyValue("length", raw == null ? -1 : raw.length())
+                    .addKeyValue("line", loc != null ? loc.getLineNr() : -1)
+                    .addKeyValue("col", loc != null ? loc.getColumnNr() : -1)
+                    .log("llm.structured.json_failed");
             throw new LlmException(INVALID_RESPONSE);
         }
     }
@@ -131,6 +151,27 @@ final class DefaultLlmGateway implements LlmGateway {
         if (tokens != null && tokens >= 0) {
             meters.counter("querysense.llm.tokens", "provider", provider.name(), "direction", direction).increment(tokens);
         }
+    }
+
+    private static String stripMarkdownFence(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("```")) {
+            int firstNewline = trimmed.indexOf('\n');
+            if (firstNewline >= 0) {
+                trimmed = trimmed.substring(firstNewline + 1).trim();
+            }
+        }
+        int fenceIdx = trimmed.indexOf("\n`");
+        if (fenceIdx >= 0) {
+            trimmed = trimmed.substring(0, fenceIdx).trim();
+        }
+        if (trimmed.endsWith("```")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 3).trim();
+        }
+        return trimmed;
     }
 
     private void backoff() {

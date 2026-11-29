@@ -76,9 +76,10 @@ import org.springframework.stereotype.Service;
 @Profile("!smoke")
 @EnableConfigurationProperties(SqlValidationSettings.class)
 public class SqlValidationService {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SqlValidationService.class);
     private static final Pattern SAFE_ALIAS = Pattern.compile("[a-z][a-z0-9_]*");
     private static final Set<String> ALLOWED_FUNCTIONS = Set.of(
-            "sum", "count", "avg", "min", "max", "date_trunc", "coalesce");
+            "sum", "count", "avg", "min", "max", "date_trunc", "coalesce", "round");
     private static final Set<String> ALLOWED_TRUNC_UNITS = Set.of("day", "week", "month", "year");
 
     private final SchemaRegistryService registry;
@@ -387,6 +388,8 @@ public class SqlValidationService {
 
         if (expr instanceof Parenthesis p) {
             validateExpression(p.getExpression(), ctx, inPredicate, allowOutputAlias, nextDepth);
+        } else if (expr instanceof ParenthesedExpressionList<?> pel && pel.size() == 1) {
+            validateExpression(pel.getFirst(), ctx, inPredicate, allowOutputAlias, nextDepth);
         } else if (expr instanceof AndExpression || expr instanceof OrExpression) {
             ctx.predicateCount++;
             if (ctx.predicateCount > settings.maxWherePredicates()) {
@@ -455,6 +458,8 @@ public class SqlValidationService {
             }
         } else {
             // Fail-closed for any unrecognized or unsupported AST expression node.
+            log.atWarn().addKeyValue("astNode", expr.getClass().getSimpleName())
+                    .log("sql.validation.unsupported_expression");
             throw new ApiException(ErrorCode.SQL_POLICY_VIOLATION);
         }
     }
@@ -515,6 +520,7 @@ public class SqlValidationService {
         }
         String name = fn.getName() != null ? fn.getName().toLowerCase(Locale.ROOT) : "";
         if (!ALLOWED_FUNCTIONS.contains(name)) {
+            log.atWarn().addKeyValue("function", name).log("sql.validation.disallowed_function");
             throw new ApiException(ErrorCode.SQL_POLICY_VIOLATION);
         }
         var params = fn.getParameters();

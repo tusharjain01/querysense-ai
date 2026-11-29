@@ -2,16 +2,44 @@ import type { ComponentProps } from 'react'
 import { Slot } from 'radix-ui'
 import { cn } from '@/lib/utils'
 
-type ButtonProps = ComponentProps<'button'> & { asChild?: boolean }
+type ButtonVariant = 'default' | 'secondary' | 'outline' | 'ghost'
+type ButtonSize = 'default' | 'sm' | 'icon'
 
-export function Button({ className, asChild = false, ...props }: ButtonProps) {
+type ButtonProps = ComponentProps<'button'> & {
+  asChild?: boolean
+  variant?: ButtonVariant
+  size?: ButtonSize
+}
+
+const VARIANT_CLASSES: Record<ButtonVariant, string> = {
+  default: 'bg-primary text-primary-foreground hover:bg-primary/90',
+  secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
+  outline: 'border border-border bg-background text-foreground hover:bg-muted',
+  ghost: 'bg-transparent text-foreground hover:bg-muted',
+}
+
+const SIZE_CLASSES: Record<ButtonSize, string> = {
+  default: 'min-h-10 px-4 py-2 text-sm',
+  sm: 'min-h-8 px-3 py-1.5 text-xs',
+  icon: 'h-9 w-9 p-0',
+}
+
+export function Button({
+  className,
+  asChild = false,
+  variant = 'default',
+  size = 'default',
+  ...props
+}: ButtonProps) {
   const Component = asChild ? Slot.Root : 'button'
 
   return (
     <Component
       data-slot="button"
       className={cn(
-        'inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-wait disabled:opacity-60',
+        'inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60',
+        VARIANT_CLASSES[variant],
+        SIZE_CLASSES[size],
         className,
       )}
       {...props}

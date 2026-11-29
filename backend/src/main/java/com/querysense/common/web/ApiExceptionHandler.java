@@ -1,5 +1,6 @@
 package com.querysense.common.web;
 
+import com.querysense.llm.LlmException;
 import java.util.List;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
@@ -35,6 +36,16 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ApiException.class)
     ResponseEntity<Object> handleDomain(ApiException exception, WebRequest request) {
         return respond(exception, exception.code().status(), exception.code(), HttpHeaders.EMPTY, List.of(), request);
+    }
+
+    @ExceptionHandler(LlmException.class)
+    ResponseEntity<Object> handleLlm(LlmException exception, WebRequest request) {
+        ErrorCode code = switch (exception.reason()) {
+            case RATE_LIMITED -> ErrorCode.PROVIDER_RATE_LIMITED;
+            case TIMEOUT, UNAVAILABLE, CIRCUIT_OPEN, MISCONFIGURED -> ErrorCode.LLM_UNAVAILABLE;
+            case INVALID_RESPONSE, REJECTED -> ErrorCode.INVALID_INTENT;
+        };
+        return respond(exception, code.status(), code, HttpHeaders.EMPTY, List.of(), request);
     }
 
     @ExceptionHandler(DataAccessException.class)

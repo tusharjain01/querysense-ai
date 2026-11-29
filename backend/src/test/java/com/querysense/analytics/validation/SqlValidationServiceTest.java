@@ -90,7 +90,7 @@ class SqlValidationServiceTest {
                         FilterOperator.EQ, List.of(new QueryFilter.Text("Pune")))),
                 FEB, null, SortDirection.DESC, 5);
         var rankQuery = new GeneratedQuery(
-                "SELECT c.category_id, c.name, sum(oi.quantity * oi.unit_price) AS product_revenue "
+                "SELECT c.category_id, c.name, sum(oi.quantity * (oi.unit_price - oi.unit_cost)) AS product_revenue "
                         + "FROM analytics.order_items oi "
                         + "JOIN analytics.orders o ON oi.order_id = o.order_id "
                         + "JOIN analytics.customers cust ON o.customer_id = cust.customer_id "

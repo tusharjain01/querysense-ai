@@ -25,7 +25,7 @@ export function SignInPage() {
   const status = useAuthStore((state) => state.status)
   const sessionNotice = useAuthStore((state) => state.notice)
   const location = useLocation()
-  if (status === 'authenticated') return <Navigate to="/account" replace />
+  if (status === 'authenticated') return <Navigate to="/workspace" replace />
   return (
     <AuthForm
       mode="login"
@@ -41,7 +41,7 @@ export function SignInPage() {
 export function RegistrationPage() {
   const status = useAuthStore((state) => state.status)
   return status === 'authenticated' ? (
-    <Navigate to="/account" replace />
+    <Navigate to="/workspace" replace />
   ) : (
     <AuthForm mode="register" />
   )
@@ -98,9 +98,17 @@ export function AccountPage() {
             {failure}
           </p>
         )}
-        <Button type="button" onClick={signOut} disabled={working}>
-          {working ? 'Signing out…' : 'Sign out'}
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          <Link
+            to="/workspace"
+            className="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+          >
+            Open workspace
+          </Link>
+          <Button type="button" onClick={signOut} disabled={working}>
+            {working ? 'Signing out…' : 'Sign out'}
+          </Button>
+        </div>
       </section>
     </main>
   )

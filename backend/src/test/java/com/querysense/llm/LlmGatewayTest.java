@@ -218,6 +218,22 @@ class LlmGatewayTest {
         assertThat(meters.find("querysense.llm.provider.attempt").tag("outcome", "success").timer()).isNull();
     }
 
+    @Test
+    void stripsMarkdownFencesFromStructuredJson() {
+        ChatModel chat = mock(ChatModel.class);
+        when(chat.call(any(Prompt.class)))
+                .thenReturn(response("```json\n{\"status\":\"ok\"}\n```", "STOP", null))
+                .thenReturn(response("{\"status\":\"ok\"}\n```", "STOP", null))
+                .thenReturn(response("{\"status\":\"ok\"}\n``", "STOP", null))
+                .thenReturn(response("{\"status\":\"ok\"}\n```\nNote: done", "STOP", null));
+        var gateway = gateway(gemini(chat), settings(1, 4), new SimpleMeterRegistry());
+
+        assertThat(gateway.generateStructured(REQUEST, Check.class).value().status()).isEqualTo("ok");
+        assertThat(gateway.generateStructured(REQUEST, Check.class).value().status()).isEqualTo("ok");
+        assertThat(gateway.generateStructured(REQUEST, Check.class).value().status()).isEqualTo("ok");
+        assertThat(gateway.generateStructured(REQUEST, Check.class).value().status()).isEqualTo("ok");
+    }
+
     private static void assertFailure(LlmGateway gateway, LlmException.Reason reason, boolean structured) {
         assertThatExceptionOfType(LlmException.class).isThrownBy(() -> {
             if (structured) {
