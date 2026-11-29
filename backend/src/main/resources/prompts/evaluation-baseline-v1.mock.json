@@ -1,0 +1,1 @@
+{"sql":"SELECT analytics.orders.order_id, analytics.orders.customer_id, analytics.orders.order_date, analytics.orders.status, analytics.orders.total_amount FROM analytics.orders ORDER BY analytics.orders.order_id ASC LIMIT :limit","operation":"LIST","entity":"orders","dimensions":[],"limit":10,"parameters":[{"name":"limit","type":"INTEGER","value":"10"}]}

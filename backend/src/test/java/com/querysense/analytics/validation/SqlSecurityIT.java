@@ -71,6 +71,46 @@ class SqlSecurityIT {
     @Qualifier("analyticsJdbcTemplate")
     private NamedParameterJdbcTemplate analyticsJdbc;
 
+    @Autowired
+    private SqlValidationService sqlValidation;
+
+    @Test
+    void astValidatorRejectsPolicyBypassAndInjectionAttempts() {
+        var intent = new com.querysense.analytics.intent.QueryIntent(
+                com.querysense.analytics.intent.QueryOperation.LIST,
+                "orders",
+                null,
+                java.util.List.of(),
+                java.util.List.of(),
+                null,
+                null,
+                null,
+                10);
+        var limitParam = java.util.List.of(new com.querysense.analytics.generation.QueryParameter(
+                "limit", com.querysense.analytics.generation.QueryParameter.ParameterType.INTEGER, 10));
+
+        for (String unsafeSql : java.util.List.of(
+                "SELECT * FROM analytics.orders LIMIT :limit",
+                "SELECT analytics.orders.order_id FROM analytics.orders; DROP TABLE app.users",
+                "WITH cte AS (SELECT order_id FROM analytics.orders) SELECT order_id FROM cte LIMIT :limit",
+                "SELECT analytics.orders.order_id FROM analytics.orders WHERE order_id IN (SELECT order_id FROM analytics.orders) LIMIT :limit",
+                "SELECT analytics.orders.order_id FROM analytics.orders UNION SELECT customer_id FROM analytics.customers LIMIT :limit",
+                "SELECT table_name FROM information_schema.tables LIMIT :limit",
+                "SELECT rolname FROM pg_catalog.pg_roles LIMIT :limit",
+                "SELECT id FROM app.users LIMIT :limit",
+                "SELECT order_id FROM ecommerce.orders LIMIT :limit",
+                "SELECT pg_sleep(5) FROM analytics.orders LIMIT :limit",
+                "SELECT analytics.orders.order_id FROM analytics.orders WHERE analytics.orders.status = 'COMPLETED' LIMIT :limit",
+                "SELECT analytics.orders.order_id FROM analytics.orders -- comment\nLIMIT :limit"
+        )) {
+            var generated = new com.querysense.analytics.generation.GeneratedQuery(
+                    unsafeSql, limitParam, java.util.List.of(), intent);
+            assertThatExceptionOfType(com.querysense.common.web.ApiException.class)
+                    .as(unsafeSql)
+                    .isThrownBy(() -> sqlValidation.validate(generated));
+        }
+    }
+
     @Test
     void databaseRoleBlocksUnsafeOperationsEvenWithoutAppValidation() throws SQLException {
         // Verify role has no inherited privileges, no superuser, and 5s statement timeout.

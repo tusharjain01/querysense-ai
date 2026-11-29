@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated after Phase 8 verification on 2026-11-29.
+Updated after Phase 15 verification on 2026-11-29.
 
 | Phase | Status | Verification evidence | Blockers |
 |---|---|---|---|
@@ -17,8 +17,8 @@ Updated after Phase 8 verification on 2026-11-29.
 | 11. SQL validation and security | VERIFIED | 157 unit/HTTP tests (33 new tests in `SqlValidationServiceTest`) and 26 Testcontainers integration tests (including `SqlSecurityIT`) | Execution and orchestration deferred to Phase 12 |
 | 12. Execution and orchestration | VERIFIED | 161 unit/HTTP tests (4 new tests in `ExecutionAndOrchestrationTest`) and 27 Testcontainers integration tests (including `EndToEndOrchestrationIT`) | Frontend workspace deferred to Phase 13 |
 | 13. Frontend workspace | VERIFIED | `format:check`, `lint`, `typecheck`, 23 Vitest tests, and `vite build` passed; Playwright spec `e2e/workspace.spec.ts` added | Live Playwright browser run requires running backend + Vite dev server |
-| 14. History/schema/observability | NOT STARTED | — | — |
-| 15. Testing and AI evaluation | NOT STARTED | — | — |
+| 14. History/schema/observability | VERIFIED | History, schema, audit, retention and frontend navigation covered in the Phase 15 run | — |
+| 15. Testing and AI evaluation | VERIFIED (mock) | Review rerun: 173 unit/HTTP, 30 integration, 27 Vitest and 3 Playwright tests passed; mock benchmark executed 200 cases per arm | Live benchmark not measured |
 | 16. Deployment and documentation | NOT STARTED | — | — |
 
 ## Phase report template

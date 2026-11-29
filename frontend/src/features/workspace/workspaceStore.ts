@@ -33,7 +33,9 @@ function readStoredNumber(key: string, fallback: number): number {
   if (typeof window === 'undefined' || !window.localStorage) return fallback
   const raw = window.localStorage.getItem(key)
   const parsed = raw ? Number(raw) : NaN
-  return Number.isFinite(parsed) && parsed >= 10 && parsed <= 100 ? parsed : fallback
+  return Number.isFinite(parsed) && parsed >= 10 && parsed <= 100
+    ? parsed
+    : fallback
 }
 
 function readStoredBoolean(key: string, fallback: boolean): boolean {

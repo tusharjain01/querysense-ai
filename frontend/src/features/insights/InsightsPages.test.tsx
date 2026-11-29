@@ -19,9 +19,9 @@ const insightsApiMocks = vi.hoisted(() => ({
 vi.mock('./insightsApi', () => insightsApiMocks)
 
 vi.mock('@/features/auth/authClient', async () => {
-  const actual = await vi.importActual<typeof import('@/features/auth/authClient')>(
-    '@/features/auth/authClient',
-  )
+  const actual = await vi.importActual<
+    typeof import('@/features/auth/authClient')
+  >('@/features/auth/authClient')
   return {
     ...actual,
     logout: vi.fn().mockResolvedValue(undefined),
@@ -112,7 +112,9 @@ describe('QueryHistoryPage', () => {
   })
 
   it('renders empty and error states', async () => {
-    insightsApiMocks.listQueryHistory.mockRejectedValueOnce(new Error('Network'))
+    insightsApiMocks.listQueryHistory.mockRejectedValueOnce(
+      new Error('Network'),
+    )
     wrap(<QueryHistoryPage />)
     expect(await screen.findByRole('alert')).toBeTruthy()
     cleanup()
@@ -211,7 +213,10 @@ describe('SettingsPage', () => {
       expect(useWorkspaceStore.getState().theme).toBe('dark')
     })
 
-    await user.selectOptions(screen.getByLabelText(/Default history page size/i), '50')
+    await user.selectOptions(
+      screen.getByLabelText(/Default history page size/i),
+      '50',
+    )
     expect(useWorkspaceStore.getState().historyPageSize).toBe(50)
 
     await user.click(screen.getByRole('switch'))

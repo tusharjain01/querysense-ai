@@ -48,7 +48,10 @@ export function AppNavHeader({ title }: { title: string }) {
           <span className="text-xs text-muted-foreground">/ {title}</span>
         </div>
 
-        <nav aria-label="Primary navigation" className="flex flex-wrap items-center gap-1">
+        <nav
+          aria-label="Primary navigation"
+          className="flex flex-wrap items-center gap-1"
+        >
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
             const active = location.pathname === to
             return (
@@ -70,7 +73,11 @@ export function AppNavHeader({ title }: { title: string }) {
             type="button"
             variant="ghost"
             size="icon"
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            aria-label={
+              theme === 'dark'
+                ? 'Switch to light theme'
+                : 'Switch to dark theme'
+            }
             onClick={toggleTheme}
           >
             {theme === 'dark' ? (

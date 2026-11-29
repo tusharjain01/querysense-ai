@@ -124,7 +124,8 @@ public class SqlValidationService {
     }
 
     private ValidatedQuery validateInternal(GeneratedQuery generated) {
-        if (generated == null || generated.sql().isBlank()) {
+        if (generated == null || generated.sql().isBlank() || generated.sql().contains("--")
+                || generated.sql().contains("/*") || generated.sql().contains("*/")) {
             throw new ApiException(ErrorCode.SQL_POLICY_VIOLATION);
         }
         QueryIntent intent = revalidateIntent(generated.intent());

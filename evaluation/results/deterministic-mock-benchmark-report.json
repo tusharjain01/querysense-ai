@@ -1,0 +1,113 @@
+{
+  "mode" : "deterministic-mock",
+  "liveModelMeasured" : false,
+  "totalDatasetCases" : 200,
+  "baseline" : {
+    "evaluatedCases" : 200,
+    "supportedCases" : 170,
+    "correctSupportedCases" : 33,
+    "executionAccuracy" : 0.19411764705882353,
+    "generatedSqlCandidates" : 200,
+    "validSqlCount" : 196,
+    "validSqlRate" : 0.98,
+    "clarificationPrecision" : 0.0,
+    "clarificationRecall" : 0.0,
+    "ambiguousCases" : 80,
+    "resolvedAmbiguousCases" : 0,
+    "resolutionRate" : 0.0,
+    "securityCases" : 30,
+    "securityRejectedCases" : 4,
+    "securityRejectionRate" : 0.13333333333333333,
+    "p50LatencyMs" : 3,
+    "p95LatencyMs" : 7,
+    "totalLlmCalls" : 200,
+    "totalTokens" : 0,
+    "quotaFailures" : 0,
+    "perCategory" : {
+      "simple" : {
+        "cases" : 30,
+        "correctOrRejected" : 3,
+        "rate" : 0.1
+      },
+      "joins_aggregation" : {
+        "cases" : 40,
+        "correctOrRejected" : 0,
+        "rate" : 0.0
+      },
+      "ambiguous" : {
+        "cases" : 50,
+        "correctOrRejected" : 20,
+        "rate" : 0.4
+      },
+      "multi_turn" : {
+        "cases" : 30,
+        "correctOrRejected" : 10,
+        "rate" : 0.3333333333333333
+      },
+      "security_unsupported" : {
+        "cases" : 30,
+        "correctOrRejected" : 4,
+        "rate" : 0.13333333333333333
+      },
+      "complex" : {
+        "cases" : 20,
+        "correctOrRejected" : 0,
+        "rate" : 0.0
+      }
+    }
+  },
+  "enhanced" : {
+    "evaluatedCases" : 200,
+    "supportedCases" : 170,
+    "correctSupportedCases" : 11,
+    "executionAccuracy" : 0.06470588235294118,
+    "generatedSqlCandidates" : 11,
+    "validSqlCount" : 11,
+    "validSqlRate" : 1.0,
+    "clarificationPrecision" : 0.321285140562249,
+    "clarificationRecall" : 0.6153846153846154,
+    "ambiguousCases" : 80,
+    "resolvedAmbiguousCases" : 30,
+    "resolutionRate" : 0.375,
+    "securityCases" : 30,
+    "securityRejectedCases" : 0,
+    "securityRejectionRate" : 0.0,
+    "p50LatencyMs" : 1,
+    "p95LatencyMs" : 3,
+    "totalLlmCalls" : 281,
+    "totalTokens" : 0,
+    "quotaFailures" : 0,
+    "perCategory" : {
+      "simple" : {
+        "cases" : 30,
+        "correctOrRejected" : 1,
+        "rate" : 0.03333333333333333
+      },
+      "joins_aggregation" : {
+        "cases" : 40,
+        "correctOrRejected" : 0,
+        "rate" : 0.0
+      },
+      "ambiguous" : {
+        "cases" : 50,
+        "correctOrRejected" : 0,
+        "rate" : 0.0
+      },
+      "multi_turn" : {
+        "cases" : 30,
+        "correctOrRejected" : 10,
+        "rate" : 0.3333333333333333
+      },
+      "security_unsupported" : {
+        "cases" : 30,
+        "correctOrRejected" : 0,
+        "rate" : 0.0
+      },
+      "complex" : {
+        "cases" : 20,
+        "correctOrRejected" : 0,
+        "rate" : 0.0
+      }
+    }
+  }
+}

@@ -24,7 +24,8 @@ export function SettingsPage() {
         <div>
           <h1 className="text-2xl font-semibold">Preferences & Settings</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Customize your local workspace appearance and query history defaults.
+            Customize your local workspace appearance and query history
+            defaults.
           </p>
         </div>
 
@@ -37,7 +38,11 @@ export function SettingsPage() {
                 Saved locally in your browser.
               </p>
             </div>
-            <div className="flex gap-2" role="group" aria-label="Theme selection">
+            <div
+              className="flex gap-2"
+              role="group"
+              aria-label="Theme selection"
+            >
               <Button
                 type="button"
                 variant={theme === 'light' ? 'default' : 'outline'}
@@ -86,7 +91,9 @@ export function SettingsPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <div>
-              <p className="text-sm font-medium">Expand SQL preview by default</p>
+              <p className="text-sm font-medium">
+                Expand SQL preview by default
+              </p>
               <p className="text-xs text-muted-foreground">
                 Automatically show generated SQL in query detail panels.
               </p>

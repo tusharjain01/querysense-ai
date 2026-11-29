@@ -34,7 +34,7 @@ public class AuditService {
                 .addKeyValue("action", action)
                 .addKeyValue("outcome", outcome.name())
                 .addKeyValue("resourceId", resourceId != null ? resourceId.toString() : "none")
-                .addKeyValue("traceId", traceId)
+                .addKeyValue("auditTraceId", traceId)
                 .log("audit.event");
 
         try {
@@ -45,7 +45,7 @@ public class AuditService {
         } catch (RuntimeException exception) {
             log.atWarn()
                     .addKeyValue("action", action)
-                    .addKeyValue("traceId", traceId)
+                    .addKeyValue("auditTraceId", traceId)
                     .log("audit.persist_failed");
         }
     }

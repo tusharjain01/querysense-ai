@@ -5,11 +5,7 @@ import { Button } from '@/components/ui/button'
 import { workspaceErrorMessage } from '@/features/workspace/workspaceApi'
 import { useWorkspaceStore } from '@/features/workspace/workspaceStore'
 import { AppNavHeader } from './AppNavHeader'
-import {
-  exportQueryCsv,
-  getQueryDetail,
-  listQueryHistory,
-} from './insightsApi'
+import { exportQueryCsv, getQueryDetail, listQueryHistory } from './insightsApi'
 import type { QueryHistoryStatus } from './insightsTypes'
 
 const STATUS_OPTIONS: { value: QueryHistoryStatus | ''; label: string }[] = [
@@ -397,9 +393,13 @@ export function QueryHistoryPage() {
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-muted-foreground">Total processing</dt>
+                      <dt className="text-muted-foreground">
+                        Total processing
+                      </dt>
                       <dd className="font-medium">
-                        {formatMs(detailQuery.data.metrics.totalProcessingTimeMs)}
+                        {formatMs(
+                          detailQuery.data.metrics.totalProcessingTimeMs,
+                        )}
                       </dd>
                     </div>
                     <div>
@@ -446,13 +446,17 @@ export function QueryHistoryPage() {
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-muted-foreground">
                         {detailQuery.data.result.rowCount} row(s)
-                        {detailQuery.data.result.truncated ? ' (truncated)' : ''}
+                        {detailQuery.data.result.truncated
+                          ? ' (truncated)'
+                          : ''}
                       </span>
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => void handleExportCsv(detailQuery.data.id)}
+                        onClick={() =>
+                          void handleExportCsv(detailQuery.data.id)
+                        }
                       >
                         <Download className="mr-1.5 h-3.5 w-3.5" />
                         Export CSV
@@ -469,22 +473,27 @@ export function QueryHistoryPage() {
                           <thead className="border-b border-border bg-muted/50">
                             <tr>
                               {detailQuery.data.result.columns.map((col) => (
-                                <th key={col.name} className="px-2 py-1.5 font-medium">
+                                <th
+                                  key={col.name}
+                                  className="px-2 py-1.5 font-medium"
+                                >
                                   {col.name}
                                 </th>
                               ))}
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border">
-                            {detailQuery.data.result.rows.slice(0, 20).map((row, idx) => (
-                              <tr key={idx}>
-                                {row.map((cell, cIdx) => (
-                                  <td key={cIdx} className="px-2 py-1">
-                                    {cell === null ? 'null' : String(cell)}
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
+                            {detailQuery.data.result.rows
+                              .slice(0, 20)
+                              .map((row, idx) => (
+                                <tr key={idx}>
+                                  {row.map((cell, cIdx) => (
+                                    <td key={cIdx} className="px-2 py-1">
+                                      {cell === null ? 'null' : String(cell)}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
                           </tbody>
                         </table>
                       </div>

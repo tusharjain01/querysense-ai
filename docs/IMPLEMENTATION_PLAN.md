@@ -156,6 +156,8 @@ Read AGENTS.md and relevant specifications. Implement only requested phase, insp
 
 **Acceptance gate:** CI passes or blockers recorded; actual report or explicitly NOT RUN.
 
+**Implemented.** The [evaluation guide](../evaluation/README.md) records the coverage audit, deterministic benchmark and opt-in cloud runner. Generated reports identify mock measurements explicitly.
+
 **Before advancing:** report files changed, actual verification commands/outcomes, code flow, decisions, limitations and manual steps. Update progress and API/architecture docs if contracts changed.
 
 ## Phase 16 — Deployment and documentation
