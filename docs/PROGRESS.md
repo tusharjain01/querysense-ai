@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated after Phase 15 verification on 2026-11-29.
+Updated after Phase 16 verification on 2026-11-29.
 
 | Phase | Status | Verification evidence | Blockers |
 |---|---|---|---|
@@ -19,7 +19,7 @@ Updated after Phase 15 verification on 2026-11-29.
 | 13. Frontend workspace | VERIFIED | `format:check`, `lint`, `typecheck`, 23 Vitest tests, and `vite build` passed; Playwright spec `e2e/workspace.spec.ts` added | Live Playwright browser run requires running backend + Vite dev server |
 | 14. History/schema/observability | VERIFIED | History, schema, audit, retention and frontend navigation covered in the Phase 15 run | — |
 | 15. Testing and AI evaluation | VERIFIED (mock) | Review rerun: 173 unit/HTTP, 30 integration, 27 Vitest and 3 Playwright tests passed; mock benchmark executed 200 cases per arm | Live benchmark not measured |
-| 16. Deployment and documentation | NOT STARTED | — | — |
+| 16. Deployment and documentation | VERIFIED LOCALLY | 175 unit/HTTP, 30 integration, 27 Vitest, 3 Playwright scenarios; Docker builds and both image layouts passed smoke checks | Hosted deployment and GitHub Actions runner not exercised |
 
 ## Phase report template
 Date / phase / changed files / decisions / commands and actual results / manual verification / known limitations / next phase (not started).
@@ -110,3 +110,11 @@ Date / phase / changed files / decisions / commands and actual results / manual 
 - **Query History & Schema Explorer** — Added owner-scoped paginated `GET /api/v1/queries` (`page`, `size`, `search`, `status`, `from`, `to`) and read-only `GET /api/v1/schema` and `GET /api/v1/schema/glossary` backed by `SchemaRegistryService`.
 - **Observability, Audit & Retention** — Added Micrometer instrumentation (`querysense.requests`, `querysense.clarification.rounds`, `querysense.db.query.duration`, `querysense.sql.validation.failures`, `querysense.cache.access`) alongside existing `querysense.llm.*` metrics, protected `/actuator/metrics/**`, `/actuator/info`, and `/actuator/prometheus/**` behind JWT auth, added `AuditService` structured + DB audit events, and implemented `RetentionService` + `V4__audit_retention_and_history_indexes.sql`.
 - **Frontend** — Built `/history` (`QueryHistoryPage`), `/schema` (`SchemaExplorerPage`), and `/settings` (`SettingsPage`) displaying measured query metadata, approved catalog details, and local UI preferences.
+
+## Phase 16 report
+
+- **Deployment** — Kept Neon as the hosted database and added an opt-in local PostgreSQL overlay with private PostgreSQL and Redis volumes. The default Compose stack publishes only Nginx. The root Dockerfile serves the browser and API from one image.
+- **Verification** — Java 21 `./mvnw clean verify -Devaluation.browser=true -Devaluation.output=target/phase16-evaluation` passed 175 unit and HTTP tests and 30 integration tests. One live Gemini test was skipped. Frontend format, lint, typecheck, production build, 27 Vitest tests and two route-mocked Chromium scenarios passed. The backend suite also passed the real-backend Chromium scenario with a deterministic provider. Vite reported its existing bundle-size warning.
+- **Containers and demo** — `docker build -t querysense-combined:phase16 .` and `./scripts/smoke-compose.sh querysense-combined:phase16` passed. Smoke checks covered fresh PostgreSQL initialization, Nginx routing, protected API responses, and combined-image startup under a 512 MB container limit. The demo replay passed 66 unit and 15 integration tests.
+- **Repository review** — Local environment files are ignored, and a targeted working-tree secret-pattern scan found no matching key or token formats. Workflow YAML, shell syntax, Compose configuration, and diff checks passed. Hosted deployment, a GitHub-hosted Actions run, sustained load at 512 MB, and live cloud benchmark remain unverified.
+- **Review rerun** — The release smoke passed with conflicting host environment settings, confirmed zero published backend, Redis, and PostgreSQL ports, and verified the Secure CSRF cookie attribute in the combined image. Java verification and all three Playwright scenarios passed again.

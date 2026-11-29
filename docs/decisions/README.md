@@ -1,6 +1,5 @@
 # Architecture decision records
 
-Status: proposed, confirm during implementation.
 
 - [ADR-001: Modular monolith](ADR-001.md)
 - [ADR-002: Structured intent before SQL](ADR-002.md)
@@ -10,3 +9,5 @@ Status: proposed, confirm during implementation.
 - [ADR-006: Provider abstraction](ADR-006.md)
 - [ADR-007: SQL safety and correctness](ADR-007.md)
 - [ADR-008: Mock AI for CI](ADR-008.md)
+- [ADR-009: Same-origin deployment and private dependencies](ADR-009.md)
+- [ADR-010: Deterministic CI and separate cloud evaluation](ADR-010.md)

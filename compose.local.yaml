@@ -1,0 +1,36 @@
+# Opt-in local PostgreSQL for synthetic data and CI. Use a separate Compose project.
+services:
+  postgres:
+    profiles: ["backend", "app"]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the local environment file}
+      APP_MIGRATION_PASSWORD: ${APP_MIGRATION_PASSWORD:?Set APP_MIGRATION_PASSWORD in the local environment file}
+      ANALYTICS_MIGRATION_PASSWORD: ${ANALYTICS_MIGRATION_PASSWORD:?Set ANALYTICS_MIGRATION_PASSWORD in the local environment file}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in the local environment file}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?Set ANALYTICS_DB_PASSWORD in the local environment file}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init-local.sql:/docker-entrypoint-initdb.d/10-querysense.sql:ro
+      - ./infra/postgres/bootstrap.sql:/opt/querysense/bootstrap.sql:ro
+      - ./backend/src/main/resources/db/migration:/opt/querysense/schema:ro
+      - ./evaluation/fixtures/analytics.sql:/opt/querysense/analytics-fixture.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  backend:
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ""
+      APP_DB_URL: jdbc:postgresql://postgres:5432/querysense_app
+      APP_DB_USER: querysense_app_runtime
+      ANALYTICS_DB_URL: jdbc:postgresql://postgres:5432/querysense_analytics
+      ANALYTICS_DB_USER: querysense_analytics_reader
+
+volumes:
+  postgres-data:

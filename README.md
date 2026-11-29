@@ -1,111 +1,105 @@
 # QuerySense AI
 
-QuerySense AI is a Text-to-SQL portfolio project for synthetic e-commerce analytics. The stack includes a Spring Boot API, a React frontend, Neon-hosted PostgreSQL, and optional local Redis.
+QuerySense is an analytics workspace for asking questions about synthetic e-commerce data in plain English. A question like “show sales” can mean units or revenue. QuerySense turns the question into a typed intent, asks targeted follow-ups when the meaning is unclear, and generates SQL only after the request resolves.
 
-## Use hosted PostgreSQL on Neon
+## What you can do
 
-Keep the direct Neon connection string in `DATABASE_URL` in the ignored root `.env`, along with the four database role passwords and JWT signing key. Spring derives both TLS URLs from the Neon hostname. The connection pools authenticate with their restricted QuerySense runtime roles. The owner passwords are used only for explicit schema setup and analytics seeding.
+- Register, sign in, and explore the workspace with a first-sign-in tour.
+- Run analytics queries, choose clarification options, or answer in free text. Review results, assumptions, and generated SQL, then export eligible results as CSV.
+- Reopen earlier conversations, search query history, and explore approved views and business definitions.
+- Use deterministic mock AI for local testing or configure Gemini with optional Groq failover.
 
-Export `.env` from the repository root. First-time provisioning uses Python 3 and a current PostgreSQL client.
+## Architecture
 
-```sh
-set -a
-. ./.env
-set +a
-sh infra/neon/bootstrap.sh
+```mermaid
+flowchart LR
+    B[Browser] --> N[Nginx and React SPA]
+    N --> S[Spring Boot modular monolith]
+    S --> A[(Application PostgreSQL)]
+    S --> R[(Redis cache)]
+    S --> G[AI gateway]
+    S --> V[SQL validation and execution]
+    V --> D[(Read-only analytics views)]
+    G --> M[Mock, Gemini, or Groq]
 ```
 
-On a fresh branch, apply the SQL once from the repository root. Set `NEON_HOST` to the direct hostname from your connection string. Apply only missing scripts on an existing schema.
+**Stack** — Java 21, Spring Boot, Spring AI, Spring Security, Maven, PostgreSQL, Redis, JDBC, JSqlParser and Resilience4j. The frontend uses React, TypeScript, Vite, Tailwind, shadcn/ui and TanStack Query. Verification uses JUnit, Testcontainers, Vitest, Testing Library and Playwright.
+
+See the [architecture](docs/ARCHITECTURE.md), [database design](docs/DATABASE_DESIGN.md), and [decision records](docs/decisions/README.md).
+
+## Run locally
+
+For a self-contained synthetic demo, use Docker Compose v2, OpenSSL, and a shell. From the repository root, create a new ignored environment file with generated secrets. Keep the file if you plan to reuse its PostgreSQL volume.
 
 ```sh
-PGSSLMODE=require PGCHANNELBINDING=require PGPASSWORD="$APP_MIGRATION_PASSWORD" \
-  psql -X -w -v ON_ERROR_STOP=1 --single-transaction -h "$NEON_HOST" \
-  -U querysense_app_owner -d querysense_app \
-  -f backend/src/main/resources/db/migration/app/V1__application_tables.sql \
-  -f backend/src/main/resources/db/migration/app/V2__login_rate_limits.sql
+(
+  set -C
+  umask 077
+  {
+    for key in POSTGRES_PASSWORD APP_MIGRATION_PASSWORD APP_DB_PASSWORD ANALYTICS_MIGRATION_PASSWORD ANALYTICS_DB_PASSWORD; do
+      printf '%s=%s\n' "$key" "$(openssl rand -hex 24)"
+    done
+    printf 'AUTH_JWT_SECRET=%s\nLLM_PROVIDER=mock\n' "$(openssl rand -base64 32)"
+  } > .env.local
+)
 
-PGSSLMODE=require PGCHANNELBINDING=require PGPASSWORD="$ANALYTICS_MIGRATION_PASSWORD" \
-  psql -X -w -v ON_ERROR_STOP=1 --single-transaction -h "$NEON_HOST" \
-  -U querysense_analytics_owner -d querysense_analytics \
-  -f backend/src/main/resources/db/migration/analytics/V1__analytics_tables_and_views.sql
+docker compose -p querysense-local --env-file .env.local \
+  -f compose.yaml -f compose.local.yaml --profile app up -d --build --wait
 ```
 
-Run Spring Boot from the same shell, or start the backend container from the repository root. Compose reads `.env` directly.
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). PostgreSQL initializes both databases, restricted roles and a small synthetic fixture on the first boot of a fresh volume. Register a synthetic account, sign in, and try **Show analytics → List → Orders**. Default Compose publishes only the loopback frontend port. If another stack already uses port 5173, choose a different `FRONTEND_PORT` in `.env.local`.
+
+To use your existing Neon databases, fill the runtime settings in an ignored `.env` using [.env.example](.env.example), apply the versioned schema once, and run `docker compose --profile app up -d --build --wait` without the local override. The [deployment guide](docs/DEPLOYMENT.md) covers Neon setup, the optional local Vite and Swagger ports, and the single-image Render option.
+
+### AI modes
+
+Use `LLM_PROVIDER=mock` and `LLM_FALLBACK=none` for the scripted, credential-free path. To ask new questions, set `LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, and `LLM_MODEL` in the backend environment. The optional Groq fallback also needs its own key and model. See the [AI integration guide](docs/AI_INTEGRATION.md).
+
+## API examples
+
+Check readiness and fetch a CSRF token through Nginx:
 
 ```sh
-cd backend
-./mvnw spring-boot:run
+base=http://127.0.0.1:5173
+curl -fsS "$base/actuator/health/readiness"
+curl -fsS -c cookies.txt "$base/api/v1/auth/csrf"
 ```
+
+Register and sign in using that cookie jar, the JSON response's masked token in `X-XSRF-TOKEN`, and the request formats in the [API contract](docs/API_CONTRACT.md). With the access token from login, list conversations:
 
 ```sh
-docker compose up -d --build --wait backend
-curl -fsS http://127.0.0.1:8080/actuator/health/readiness
+curl -fsS -H "Authorization: Bearer $ACCESS_TOKEN" "$base/api/v1/conversations"
 ```
 
-Backend startup requires both schemas to be in place. The frontend can use its existing Vite proxy. This setup creates fresh Neon databases. Existing local users and other records require an explicit data transfer before cutover. See the [hosted database notes](docs/DATABASE_DESIGN.md#hosted-postgresql-on-neon).
+## Security model
 
-## Run the frontend locally
+The server stores hashed passwords and rotating refresh-token hashes. Refresh uses an HttpOnly cookie with CSRF protection, and protected requests use short-lived access tokens. Conversation routes enforce ownership, versions, and idempotency. The model proposes intent and SQL; Java resolves semantics and validates the SQL AST before execution. Queries use bound parameters, read-only transactions, a restricted PostgreSQL role, and row and time limits. See [security design](docs/SECURITY_DESIGN.md).
 
-Use Java 21 for a host-run backend and Node 24 LTS for the frontend. Start Vite in a separate terminal.
+## Portfolio demo
 
-```sh
-cd frontend
-npm ci
-npm run dev
-```
+| Screenshot placeholder | What to capture |
+|---|---|
+| Workspace and clarification | A question, the focused clarification prompt, and selectable options |
+| Query result | A successful synthetic result with the SQL and assumptions visible |
+| Schema and Business Glossary | An approved view and the definition of a business metric |
 
-Open [the local frontend](http://127.0.0.1:5173) and select **Check connection**. The [backend readiness endpoint](http://127.0.0.1:8080/actuator/health/readiness) checks access to both Neon databases.
+Use the [demo guide](docs/DEMO_GUIDE.md) for the walkthrough and `./scripts/demo.sh` for the deterministic test replay.
 
-After signing in and opening the workspace for the first time, take or skip the guided tour. It introduces natural-language analytics, the Schema Explorer, and the Business Glossary. Tour dismissal is saved for the account in the current browser.
+## Measured evaluation
 
-## Verify authentication in the browser
+The committed mock benchmark ran **200 labelled cases per arm** and compared actual PostgreSQL results with reference queries. These are scripted harness measurements. Live model quality was not measured.
 
-With both apps running, open [the registration page](http://127.0.0.1:5173/register), create a synthetic account, then sign in. The protected `/account` route loads the current profile. Reload the page to exercise refresh-cookie rotation, then select **Sign out** and confirm that revisiting `/account` redirects to sign-in. The frontend uses the Vite same-origin proxy. Production must use HTTPS and a backend-only signing key. See the [authentication API contract](docs/API_CONTRACT.md#authentication-api).
+| Pipeline | Execution accuracy | Valid SQL rate | LLM gateway calls |
+|---|---:|---:|---:|
+| Direct baseline | 19.41% | 98.00% | 200 |
+| Clarification pipeline | 6.47% | 100.00% | 281 |
 
-## Synthetic data
+See the [JSON report](evaluation/results/deterministic-mock-benchmark-report.json), [CSV report](evaluation/results/deterministic-mock-benchmark-report.csv), and [methodology](evaluation/README.md). Fixed mock outputs and a small fixture limit generalization.
 
-After bootstrap, choose one dataset for an empty analytics database. Run the following from `backend/` in the shell with exported credentials.
+## Verification and limitations
 
-```sh
-./mvnw spring-boot:run -Dspring-boot.run.profiles=seed -Dspring-boot.run.arguments="--querysense.seed.size=small"
-# Or start with the larger demo on an empty analytics database
-./mvnw spring-boot:run -Dspring-boot.run.profiles=seed -Dspring-boot.run.arguments="--querysense.seed.size=demo --querysense.seed.value=42 --querysense.seed.orders=100000"
-```
+- Backend from `backend/` with Java 21 and Docker: `./mvnw clean verify`. Enable the real-browser mock journey with `-Devaluation.browser=true` after installing frontend dependencies and Chromium.
+- Frontend from `frontend/` with Node 24: `npm ci`, `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build`. Install Chromium with `npx playwright install chromium` and run `npm run test:e2e -- workspace.spec.ts`.
+- Image smoke from the root: `docker build -t querysense-combined:local .` followed by `./scripts/smoke-compose.sh querysense-combined:local`.
 
-See the [database design](docs/DATABASE_DESIGN.md) for privileges, fixture settings, and schema diagrams.
-
-## PostgreSQL vector support
-
-The Neon bootstrap enables pgvector in `querysense_app.vector_store`. From a `psql` connection to that database, verify with `SELECT extversion FROM pg_extension WHERE extname = 'vector';`. A sample vector distance is `SELECT '[1,2]'::vector_store.vector OPERATOR(vector_store.<->) '[4,6]'::vector_store.vector;`, which returns `5`.
-
-## LLM provider
-
-The backend defaults to a deterministic mock. To configure Gemini or opt into the live connectivity test, follow the [AI integration guide](docs/AI_INTEGRATION.md). Keep `GEMINI_API_KEY` in the backend environment.
-
-## Source layout
-
-- `backend/src/main/java/com/querysense` holds the Spring Boot entry point and parent package for business features. Actuator supplies operational health. Profile files sit in `backend/src/main/resources`.
-- `frontend/src/app` holds route composition. `frontend/src/features/connectivity` owns the landing page and health client. Shared shadcn/ui components live in `frontend/src/components/ui`, with CLI configuration in `frontend/components.json`.
-
-Vite proxies health requests during local development. A deployed SPA will need a reverse proxy for health and an HTML fallback for client-side routes.
-
-## Verify
-
-```sh
-cd backend
-./mvnw verify
-```
-
-Maven `test` runs the unit tests and HTTP smoke tests without Docker. Maven `verify` additionally runs PostgreSQL Testcontainers using Docker. On macOS Docker Desktop, if the default socket is unavailable, run `DOCKER_HOST=unix://$HOME/.docker/run/docker.sock TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock ./mvnw verify`.
-
-```sh
-cd frontend
-npm ci
-npm run lint
-npm run format:check
-npm run typecheck
-npm test
-npm run build
-```
-
-See the [implementation plan](docs/IMPLEMENTATION_PLAN.md), [verification log](docs/PROGRESS.md), and [architecture](docs/ARCHITECTURE.md).
+The app covers a bounded set of analytics operations on synthetic data. Mock prompts are scripted. The tour is remembered per browser, and the workspace restores the conversation transcript on reload. Hosted deployment and CI status are tracked in the [verification log](docs/PROGRESS.md).

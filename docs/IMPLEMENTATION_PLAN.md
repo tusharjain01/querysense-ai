@@ -168,6 +168,8 @@ Read AGENTS.md and relevant specifications. Implement only requested phase, insp
 
 **Acceptance gate:** Clean checkout mock startup and demo, builds/tests reported; no invented deployment URL.
 
+**Implemented.** The [deployment guide](DEPLOYMENT.md) documents default and local Compose, a single-image hosting option, and the deterministic CI workflow. The [progress report](PROGRESS.md) records local verification and outstanding hosted checks.
+
 **Before advancing:** report files changed, actual verification commands/outcomes, code flow, decisions, limitations and manual steps. Update progress and API/architecture docs if contracts changed.
 
 ## Recommended sequencing

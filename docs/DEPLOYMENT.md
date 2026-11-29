@@ -1,43 +1,42 @@
 # Deployment and operations
 
-See the [local setup guide](../README.md) for current bootstrap, startup, and synthetic data commands. The environment and deployment design below describe the target application.
+## Container layouts
 
-Prerequisites Java 21, Docker Compose, Node supported by selected Vite version, Git. Maven wrapper and npm lockfile. Verify versions in README. Local ports are 5173 for the frontend, 8080 for the backend, and 6379 for optional Redis. The application databases are hosted on Neon. Deployment exposes Nginx only, reverse proxy /api to backend; SPA fallback; HTTPS required for public use.
+- **Default Compose.** Nginx serves the React SPA and proxies API and health requests to the backend. Nginx is the only service published to the host. Redis is internal and uses its Compose volume. PostgreSQL is hosted on Neon. Run `docker compose --profile app up -d --build --wait`.
+- **Isolated local stack.** Add `-p querysense-local --env-file .env.local -f compose.yaml -f compose.local.yaml` to your Compose command. This adds a private PostgreSQL service with a persistent volume and initializes both databases, least-privilege roles, schema scripts, and a small fixture on first boot. See the [setup instructions](../README.md#run-locally). Keep the original environment file for an existing volume. Changing the file does not rotate existing PostgreSQL passwords. Apply future schema updates explicitly. Regular `down` preserves data.
+- **Debug ports.** Add `-f compose.yaml -f compose.debug.yaml` to publish backend and Redis on loopback for Vite or Swagger. Apply the local PostgreSQL override too if needed. Default Nginx routing exposes API and health, so Swagger can be reached directly via the debug backend port when enabled.
+- **Single image.** The root `Dockerfile` compiles React and embeds its assets in Spring Boot. Known client routes forward to the SPA, while API and health routing remain separate. The image uses the production profile and honors the host-provided `PORT`.
 
-## Environment
-.env.example placeholders: APP_DB_URL, APP_DB_USER, APP_DB_PASSWORD, ANALYTICS_DB_URL, ANALYTICS_DB_USER, ANALYTICS_DB_PASSWORD, MIGRATION_DB_USER, MIGRATION_DB_PASSWORD (separate per DB as needed), REDIS_URL, JWT_SECRET or key paths, LLM_PROVIDER=mock, LLM_MODEL, GEMINI_API_KEY, BUSINESS_TIMEZONE=Asia/Kolkata. Never commit .env. Use secure production secrets and fail startup if required secrets missing. Separate dev/test/prod profiles; mock explicit in prod demo configuration.
+## Neon bootstrap
 
-## Target commands (after implementation)
-```bash
-cp .env.example .env
-# configure Neon and backend secrets before startup
-docker compose up --build backend
-# backend
-cd backend && ./mvnw verify
-# frontend, in separate shell from repo root
-cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run build
-```
-Docker multi-stage builds, non-root runtime where feasible, health checks, persistent volumes, migration job before runtime, graceful shutdown, private internal network. Seed deterministic synthetic dataset; never wipe volume on normal startup. Document destructive reset command separately with warning. Mock mode works offline once dependencies/images available; real mode requires cloud network and valid free-tier key/model.
+Create `querysense_app` and `querysense_analytics` in a Neon project. In a trusted administrative shell, supply the direct Neon connection string and four role passwords, then run `sh infra/neon/bootstrap.sh`. Apply only missing versioned scripts using the respective owner roles.
 
-## CI
-Backend compile/unit/integration; frontend npm ci/lint/typecheck/unit/build; Docker image build and mock Playwright smoke. Fail on actual failures; no live LLM quota dependency. Protect nonpublic actuator endpoints. Metrics: latency, clarification count, query rejection, provider errors/token usage, cache/pool; low-cardinality labels. Structured trace IDs and sanitized logs. Configurable retention, database backups for durable data, Redis cache disposable. Public demo hosting not selected; free API does not imply free hosting.
-
-## Proposed zero-cost portfolio deployment
-
-Use one Render Hobby **Free Web Service** for Java 21 and the compiled Vite frontend, existing Neon Free PostgreSQL for durable storage, and Upstash Free Redis for the cache. Render supplies an HTTPS `onrender.com` URL. Keep the browser and API on that origin so the existing secure, SameSite cookies and CSRF flow keep working. This is a deployment proposal and has not been deployed. [Render Free Web Services](https://render.com/docs/free)
-
-| Component | Plan and operating limit |
+| Database | Apply in order |
 |---|---|
-| React and Spring Boot | One Render Free Web Service. Verify that the JVM stays within 512 MB under the demo workload. Render sleeps after 15 minutes idle and documents a wake-up of about one minute. [Render pricing](https://render.com/pricing) · [Free service limits](https://render.com/docs/free) |
-| PostgreSQL | Use the existing `querysense_app` and `querysense_analytics` Neon databases with separate runtime roles. Neon advertises 1 GB and 100 CU-hours per Free project. The two databases share that project's allowance when hosted in the same project. [Neon Free plan](https://neon.com/blog/neon-free-plan-1-gb-per-project) |
-| Redis | Use one Upstash Free database with TLS and credentials. It includes 500,000 commands per month. [Upstash pricing](https://upstash.com/pricing/redis) |
-| LLM | Start with `LLM_PROVIDER=mock` for deployment smoke tests. Enable a Gemini model listed on the Free Tier after verification. Leave Groq disabled until its account and JSON-capable model are confirmed on the Free Tier. [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Groq billing](https://console.groq.com/docs/billing-faqs) |
+| `querysense_app` | `V1__application_tables.sql`, `V2__login_rate_limits.sql`, `V3__conversation_idempotency.sql`, `V4__audit_retention_and_history_indexes.sql` under `db/migration/app` |
+| `querysense_analytics` | `V1__analytics_tables_and_views.sql` under `db/migration/analytics` |
 
-### Implementation sequence
+Use `psql -X -v ON_ERROR_STOP=1 --single-transaction` with TLS and the appropriate owner credentials. See the [database design](DATABASE_DESIGN.md) for role details. To seed an empty Neon analytics database, run the existing seed profile with the analytics owner credentials in that administrative shell. Keep schema-owner credentials out of the running web service. A deployment should use explicit TLS JDBC URLs and the two restricted runtime passwords.
 
-1. Build a deployment-only multi-stage image that packages `frontend/dist` as Spring Boot static resources. Add SPA forwarding for known client routes and preserve API, Actuator and asset routing. Keep local Docker Compose available.
-2. Bind the application to `0.0.0.0` and the host-provided `PORT`. Use secure cookies, a unique JWT secret and restricted Neon runtime credentials. Configure Redis over TLS through Spring Boot's Redis URL or equivalent environment properties. Check the required versioned SQL scripts have been applied from an administrative environment. Keep schema-owner credentials out of the web service.
-3. Test the image locally at the free instance's memory limit. Start with small JDBC pools. Check memory and cold start with signup, login and refresh, a clarification turn, a query, and Redis reconnect. Use process liveness for recurring checks to avoid unnecessary database pings, and verify database readiness during deployment smoke tests.
-4. Deploy to Render Free and test the public HTTPS URL with mock AI. Verify SPA reloads, secure cookies, CSRF, Redis-backed cache recovery, and the Neon analytics role. Then enable free-tier Gemini and test one synthetic request.
+## Proposed $0 Render rollout
 
-Create the Render workspace without a payment method and stay on the Free plans. Render documents suspension after its included bandwidth is exhausted and disables new builds when the build allowance runs out without a payment method. Accept cold starts and quota exhaustion. Avoid always-on pings and paid plan upgrades. [Render quota behavior](https://render.com/docs/free)
+Create a Hobby workspace with no payment method and manually select **Free** for one Docker Web Service. Set the build context to the repository root and use the root `Dockerfile`. Render provides HTTPS. Because the app and API share one origin, the existing secure cookies and CSRF flow can run without cross-origin allowances. Free services sleep after idle time and may suspend when quotas are exhausted. [Render free service limits](https://render.com/docs/free)
+
+Set these values in the host's environment:
+
+| Category | Settings |
+|---|---|
+| Network | `SERVER_ADDRESS=0.0.0.0`; Render supplies `PORT` |
+| Auth | `AUTH_JWT_SECRET` from `openssl rand -base64 32`; `AUTH_SECURE_COOKIES=true` |
+| Database | `APP_DB_URL`, `APP_DB_USER`, `APP_DB_PASSWORD`, `ANALYTICS_DB_URL`, `ANALYTICS_DB_USER`, `ANALYTICS_DB_PASSWORD` |
+| Redis | `SPRING_DATA_REDIS_URL` with the provider's TLS `rediss://` URL |
+| AI | `LLM_PROVIDER=mock`, `LLM_FALLBACK=none` initially |
+| Sizing | Start with `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=55`, `APP_DB_POOL_SIZE=2`, and `ANALYTICS_DB_POOL_SIZE=2` |
+
+Use `/actuator/health/liveness` for recurring host checks and verify `/actuator/health/readiness` after rollout. Keep cloud secrets in the host's encrypted settings. Use Neon Free and Upstash Free if those plans fit your quotas. Enable free-tier Gemini only after the mock smoke passes and provider quota is confirmed. [Neon Free plan](https://neon.com/blog/neon-free-plan-1-gb-per-project) · [Upstash pricing](https://upstash.com/pricing/redis) · [AI configuration](AI_INTEGRATION.md)
+
+The local 512 MB image smoke covers startup and HTTP routing. It does not measure sustained hosted load, public TLS behavior, or provider quotas. Hosted rollout is a separate verification step.
+
+## CI and local release checks
+
+The [GitHub Actions workflow](../.github/workflows/ci.yml) runs Java and Testcontainers with the browser journey, frontend checks and mocked Playwright tests, and Docker image and HTTP smoke checks. Cloud AI evaluation is opt-in and is outside the workflow. Run `./scripts/smoke-compose.sh` to exercise isolated containers locally. It uses generated fixture credentials and checks that infrastructure ports are private. When given a combined image tag, it also checks for the production CSRF cookie's Secure attribute. Optional `SMOKE_FRONTEND_PORT` and `SMOKE_COMBINED_PORT` avoid port conflicts. Run `./scripts/demo.sh` for the deterministic portfolio scenarios.

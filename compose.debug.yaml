@@ -1,0 +1,8 @@
+# Explicit, loopback-only host ports for Vite, Swagger or local inspection.
+services:
+  backend:
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+  redis:
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
