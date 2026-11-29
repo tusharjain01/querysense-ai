@@ -1,0 +1,1 @@
+SELECT analytics.orders.order_id, analytics.orders.customer_id, analytics.orders.order_date, analytics.orders.status, analytics.orders.total_amount FROM analytics.orders ORDER BY analytics.orders.order_date DESC, analytics.orders.order_id DESC LIMIT :limit

@@ -13,7 +13,7 @@ Updated after Phase 8 verification on 2026-11-29.
 | 7. Intent recognition | VERIFIED | Review rerun: 92 unit/HTTP tests and 12 PostgreSQL Testcontainers tests; 47 structured intent fixtures plus regression coverage | Live intent quality evaluation deferred |
 | 8. Clarification engine | VERIFIED | Review rerun: 112 unit/HTTP tests and 13 PostgreSQL Testcontainers tests; detector, policy, and multi-turn coverage | Live free-text quality evaluation deferred |
 | 9. Conversation management | VERIFIED | 117 unit/HTTP tests and 11 PostgreSQL + Redis Testcontainers integration tests in `ConversationManagementIT` | SQL generation/execution deferred to Phases 10–12 |
-| 10. SQL generation | NOT STARTED | — | — |
+| 10. SQL generation | VERIFIED | 124 unit/HTTP tests (7 new tests in `SqlGenerationServiceTest`) and 25 Testcontainers integration tests | Independent AST validation (Phase 11) and execution (Phase 12) next |
 | 11. SQL validation and security | NOT STARTED | — | — |
 | 12. Execution and orchestration | NOT STARTED | — | — |
 | 13. Frontend workspace | NOT STARTED | — | — |

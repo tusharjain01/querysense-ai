@@ -1,0 +1,332 @@
+package com.querysense.analytics.generation;
+
+import com.querysense.analytics.clarification.ClarificationResolution;
+import com.querysense.analytics.intent.IntentAnalysis;
+import com.querysense.analytics.intent.IntentExtractionService;
+import com.querysense.analytics.intent.QueryFilter;
+import com.querysense.analytics.intent.QueryIntent;
+import com.querysense.analytics.intent.QueryOperation;
+import com.querysense.analytics.semantic.AnalyticsSchema.ColumnRef;
+import com.querysense.analytics.semantic.SchemaRegistryService;
+import com.querysense.analytics.semantic.SemanticDefinitions.MetricPlan;
+import com.querysense.common.web.ApiException;
+import com.querysense.common.web.ErrorCode;
+import com.querysense.llm.LlmException;
+import com.querysense.llm.LlmGateway;
+import com.querysense.llm.LlmRequest;
+import jakarta.validation.Validator;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Service;
+
+/**
+ * Generates schema-grounded, parameterized PostgreSQL SELECT candidates from
+ * fully resolved and validated {@link QueryIntent} objects.
+ * <p>
+ * Does not execute SQL or connect to the analytics data source; generated queries
+ * must pass independent AST validation in Phase 11 before execution.
+ */
+@Service
+@Profile("!smoke")
+public class SqlGenerationService {
+    private static final Pattern NAMED_PARAM = Pattern.compile("(?<!:):([a-z][a-z0-9_]*)");
+    private static final Pattern ANALYTICS_COLUMN = Pattern.compile("\\banalytics\\.([a-z][a-z0-9_]*)\\.([a-z][a-z0-9_]*)\\b");
+    private static final Pattern ANALYTICS_TABLE = Pattern.compile("\\banalytics\\.([a-z][a-z0-9_]*)\\b");
+    private static final Pattern FORBIDDEN_SCHEMA = Pattern.compile("\\b(ecommerce|app|pg_catalog|information_schema)\\.");
+    private static final Pattern FORBIDDEN_KEYWORDS = Pattern.compile(
+            "\\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|execute|copy|call|merge|replace|into|union|intersect|except|pg_sleep)\\b",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern UNQUALIFIED_FROM_OR_JOIN = Pattern.compile(
+            "\\b(?:from|join)\\s+(?!\\(|analytics\\.)([a-z_][a-z0-9_]*)\\b",
+            Pattern.CASE_INSENSITIVE);
+
+    private final LlmGateway gateway;
+    private final SchemaRegistryService registry;
+    private final IntentExtractionService intentExtraction;
+    private final Validator validator;
+    private final int maxResults;
+
+    public SqlGenerationService(LlmGateway gateway, SchemaRegistryService registry,
+                                IntentExtractionService intentExtraction, Validator validator,
+                                @Value("${querysense.intent.max-results}") int maxResults) {
+        this.gateway = gateway;
+        this.registry = registry;
+        this.intentExtraction = intentExtraction;
+        this.validator = validator;
+        this.maxResults = maxResults;
+    }
+
+    public GeneratedQuery generate(ClarificationResolution resolution) {
+        if (resolution == null) {
+            throw new ApiException(ErrorCode.INVALID_INTENT);
+        }
+        QueryIntent intent;
+        try {
+            intent = resolution.requireCompleteIntent();
+        } catch (IllegalStateException exception) {
+            throw new ApiException(ErrorCode.INVALID_INTENT, exception);
+        }
+        return generate(intent);
+    }
+
+    public GeneratedQuery generate(QueryIntent intent) {
+        if (intent == null || intent.operation() == null) {
+            throw new ApiException(ErrorCode.INVALID_INTENT);
+        }
+        IntentAnalysis revalidated = intentExtraction.revalidate(intent, List.of());
+        if (revalidated.status() != IntentAnalysis.Status.CLEAR || revalidated.intent() == null) {
+            throw new ApiException(ErrorCode.INVALID_INTENT);
+        }
+        QueryIntent validated = revalidated.intent();
+
+        if ((validated.operation() == QueryOperation.LIST || validated.operation() == QueryOperation.RANKING)
+                && validated.limit() == null) {
+            throw new ApiException(ErrorCode.INVALID_INTENT);
+        }
+
+        // Resolve approved grain, joins, and allowed tables.
+        String grain;
+        MetricPlan metricPlan = null;
+        Set<String> allowedTables = new LinkedHashSet<>();
+        if (validated.operation() == QueryOperation.LIST) {
+            grain = validated.entity();
+            allowedTables.add(grain);
+        } else {
+            metricPlan = registry.resolve(validated.metric(), Set.copyOf(validated.dimensions()));
+            grain = metricPlan.metric().grain();
+            allowedTables.add(grain);
+            metricPlan.joins().forEach(join -> {
+                allowedTables.add(join.foreignKey().table());
+                allowedTables.add(join.primaryKey().table());
+            });
+        }
+        for (var filter : validated.filters()) {
+            registry.resolveColumn(grain, filter.column());
+            allowedTables.add(filter.column().table());
+        }
+
+        // Build canonical typed parameter bindings from validated intent & metric plan.
+        List<QueryParameter> parameters = new ArrayList<>();
+        List<String> systemAssumptions = new ArrayList<>();
+        Map<String, String> parameterSpecs = new LinkedHashMap<>();
+        buildParameters(validated, metricPlan, parameters, parameterSpecs, systemAssumptions);
+
+        String context = buildTrustedContext(validated, metricPlan, grain, allowedTables, parameterSpecs);
+        String summary = buildIntentSummary(validated);
+
+        SqlProposal proposal;
+        try {
+            proposal = gateway.generateStructured(
+                    new LlmRequest(LlmRequest.Template.SQL_GENERATION_V1, summary, context),
+                    SqlProposal.class).value();
+        } catch (LlmException exception) {
+            ErrorCode code = switch (exception.reason()) {
+                case RATE_LIMITED -> ErrorCode.PROVIDER_RATE_LIMITED;
+                case TIMEOUT, UNAVAILABLE, CIRCUIT_OPEN, MISCONFIGURED -> ErrorCode.LLM_UNAVAILABLE;
+                case INVALID_RESPONSE, REJECTED -> ErrorCode.INVALID_INTENT;
+            };
+            throw new ApiException(code, exception);
+        }
+
+        validateProposal(proposal, validated, allowedTables, parameters);
+
+        List<String> allAssumptions = new ArrayList<>(systemAssumptions);
+        allAssumptions.addAll(proposal.assumptions());
+        return new GeneratedQuery(proposal.sql().strip(), parameters, allAssumptions, validated);
+    }
+
+    private void buildParameters(QueryIntent intent, MetricPlan plan,
+                                 List<QueryParameter> parameters,
+                                 Map<String, String> specs,
+                                 List<String> assumptions) {
+        if (plan != null) {
+            var required = plan.metric().requiredFilters();
+            for (int i = 0; i < required.size(); i++) {
+                String name = "req_status_" + i;
+                var filter = required.get(i);
+                parameters.add(QueryParameter.text(name, filter.value()));
+                specs.put(name, filter.column() + " = :" + name + " (TEXT)");
+                assumptions.add("Filtered to " + filter.column() + " = " + filter.value());
+            }
+        }
+
+        for (int i = 0; i < intent.filters().size(); i++) {
+            String name = "filter_" + i;
+            QueryFilter filter = intent.filters().get(i);
+            parameters.add(toQueryParameter(name, filter));
+            specs.put(name, filter.column() + " " + filter.operator() + " :" + name);
+        }
+
+        if (intent.timeRange() != null) {
+            parameters.add(QueryParameter.timestamp("time_start", intent.timeRange().startInclusive()));
+            parameters.add(QueryParameter.timestamp("time_end", intent.timeRange().endExclusive()));
+            specs.put("time_start", "TIMESTAMPTZ inclusive start");
+            specs.put("time_end", "TIMESTAMPTZ exclusive end");
+        }
+
+        if (intent.comparisonTimeRange() != null) {
+            parameters.add(QueryParameter.timestamp("comp_start", intent.comparisonTimeRange().startInclusive()));
+            parameters.add(QueryParameter.timestamp("comp_end", intent.comparisonTimeRange().endExclusive()));
+            specs.put("comp_start", "TIMESTAMPTZ comparison inclusive start");
+            specs.put("comp_end", "TIMESTAMPTZ comparison exclusive end");
+        }
+
+        if (isRowReturning(intent.operation())) {
+            int limit = intent.limit() != null ? intent.limit() : maxResults;
+            if (intent.limit() == null) {
+                assumptions.add("Applied safe row limit of " + limit);
+            }
+            parameters.add(QueryParameter.integer("limit", limit));
+            specs.put("limit", "INTEGER row limit");
+        }
+    }
+
+    private static QueryParameter toQueryParameter(String name, QueryFilter filter) {
+        var values = filter.values();
+        if (values.size() > 1 || filter.operator() == com.querysense.analytics.intent.FilterOperator.IN) {
+            if (values.getFirst() instanceof QueryFilter.Text) {
+                return QueryParameter.textList(name, values.stream()
+                        .map(v -> ((QueryFilter.Text) v).value()).toList());
+            }
+            return QueryParameter.numberList(name, values.stream()
+                    .map(v -> ((QueryFilter.Number) v).value()).toList());
+        }
+        return switch (values.getFirst()) {
+            case QueryFilter.Text text -> QueryParameter.text(name, text.value());
+            case QueryFilter.Number number -> QueryParameter.number(name, number.value());
+        };
+    }
+
+    private String buildTrustedContext(QueryIntent intent, MetricPlan plan, String grain,
+                                       Set<String> allowedTables, Map<String, String> parameterSpecs) {
+        var sb = new StringBuilder();
+        sb.append("Operation: ").append(intent.operation()).append('\n');
+        sb.append("Primary grain: analytics.").append(grain).append('\n');
+        sb.append("Allowed views: ").append(new TreeSet<>(allowedTables)).append('\n');
+        sb.append("Business timezone: ").append(registry.businessTimezone()).append('\n');
+
+        if (plan != null) {
+            sb.append(registry.promptContext(Map.of(plan.metric().id(), Set.copyOf(intent.dimensions()))));
+        } else {
+            var table = registry.schema().tables().get(grain);
+            sb.append("analytics.").append(grain).append(" columns: ")
+                    .append(new TreeSet<>(table.columns().keySet())).append('\n');
+        }
+
+        if (intent.operation() == QueryOperation.RANKING && intent.sortDirection() != null) {
+            sb.append("Required ranking sort direction: ").append(intent.sortDirection())
+                    .append(" with deterministic tie-breaker\n");
+        }
+        if (isRowReturning(intent.operation())) {
+            sb.append("Required SQL clause: LIMIT :limit\n");
+        }
+
+        sb.append("Required named parameters:\n");
+        parameterSpecs.forEach((name, desc) -> sb.append("  :").append(name).append(" -> ").append(desc).append('\n'));
+        return sb.toString();
+    }
+
+    private static String buildIntentSummary(QueryIntent intent) {
+        var sb = new StringBuilder("operation=").append(intent.operation());
+        if (intent.entity() != null) sb.append(", entity=").append(intent.entity());
+        if (intent.metric() != null) sb.append(", metric=").append(intent.metric());
+        if (!intent.dimensions().isEmpty()) sb.append(", dimensions=").append(intent.dimensions());
+        if (intent.sortDirection() != null) sb.append(", sort=").append(intent.sortDirection());
+        if (intent.limit() != null) sb.append(", limit=").append(intent.limit());
+        return sb.toString();
+    }
+
+    private void validateProposal(SqlProposal proposal, QueryIntent intent,
+                                  Set<String> allowedTables, List<QueryParameter> expectedParams) {
+        if (proposal == null || !validator.validate(proposal).isEmpty()) {
+            throw new ApiException(ErrorCode.INVALID_INTENT);
+        }
+        String sql = proposal.sql().strip();
+        String lower = sql.toLowerCase(Locale.ROOT);
+
+        if (!(lower.startsWith("select ") || lower.startsWith("with "))) {
+            throw new ApiException(ErrorCode.INVALID_INTENT);
+        }
+        if (sql.contains(";") || sql.contains("--") || sql.contains("/*") || sql.contains("*/")) {
+            throw new ApiException(ErrorCode.INVALID_INTENT);
+        }
+        if (FORBIDDEN_SCHEMA.matcher(lower).find()
+                || FORBIDDEN_KEYWORDS.matcher(lower).find()
+                || UNQUALIFIED_FROM_OR_JOIN.matcher(lower).find()) {
+            throw new ApiException(ErrorCode.INVALID_INTENT);
+        }
+
+        // Verify all analytics.<table> and analytics.<table>.<column> references are allowed.
+        var schema = registry.schema();
+        Matcher tableMatcher = ANALYTICS_TABLE.matcher(lower);
+        boolean foundTable = false;
+        while (tableMatcher.find()) {
+            foundTable = true;
+            String table = tableMatcher.group(1);
+            if (!allowedTables.contains(table) || !schema.tables().containsKey(table)) {
+                throw new ApiException(ErrorCode.INVALID_INTENT);
+            }
+        }
+        if (!foundTable) {
+            throw new ApiException(ErrorCode.INVALID_INTENT);
+        }
+
+        Matcher colMatcher = ANALYTICS_COLUMN.matcher(lower);
+        while (colMatcher.find()) {
+            String table = colMatcher.group(1);
+            String column = colMatcher.group(2);
+            var tableDef = schema.tables().get(table);
+            if (tableDef == null || !tableDef.columns().containsKey(column)) {
+                throw new ApiException(ErrorCode.INVALID_INTENT);
+            }
+        }
+
+        // Verify named parameters match the application-bound parameter set exactly.
+        Set<String> sqlParams = new LinkedHashSet<>();
+        Matcher paramMatcher = NAMED_PARAM.matcher(lower);
+        while (paramMatcher.find()) {
+            sqlParams.add(paramMatcher.group(1));
+        }
+        Set<String> expectedNames = expectedParams.stream().map(QueryParameter::name)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        if (!sqlParams.equals(expectedNames)) {
+            throw new ApiException(ErrorCode.INVALID_INTENT);
+        }
+
+        // Verify ranking sort and row-returning limit.
+        if (intent.operation() == QueryOperation.RANKING) {
+            int orderByIdx = lower.lastIndexOf("order by");
+            if (orderByIdx < 0) {
+                throw new ApiException(ErrorCode.INVALID_INTENT);
+            }
+            String orderByClause = lower.substring(orderByIdx);
+            if (intent.sortDirection() != null
+                    && !Pattern.compile("\\b" + intent.sortDirection().name().toLowerCase(Locale.ROOT) + "\\b")
+                            .matcher(orderByClause).find()) {
+                throw new ApiException(ErrorCode.INVALID_INTENT);
+            }
+        }
+        if (isRowReturning(intent.operation()) && !Pattern.compile("\\blimit\\s+:limit\\b").matcher(lower).find()) {
+            throw new ApiException(ErrorCode.INVALID_INTENT);
+        }
+    }
+
+    private static boolean isRowReturning(QueryOperation operation) {
+        return operation == QueryOperation.LIST
+                || operation == QueryOperation.RANKING
+                || operation == QueryOperation.DISTRIBUTION
+                || operation == QueryOperation.TREND
+                || operation == QueryOperation.COMPARISON;
+    }
+}

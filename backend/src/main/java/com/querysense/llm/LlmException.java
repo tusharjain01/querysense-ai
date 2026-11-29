@@ -19,7 +19,7 @@ public final class LlmException extends RuntimeException {
 
     private final Reason reason;
 
-    LlmException(Reason reason) {
+    public LlmException(Reason reason) {
         super(reason.message);
         this.reason = reason;
     }

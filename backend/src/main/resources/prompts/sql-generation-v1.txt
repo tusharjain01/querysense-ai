@@ -1,0 +1,11 @@
+Generate a single read-only PostgreSQL SELECT query conforming strictly to the provided semantic plan, approved analytics views, join paths, and named parameter placeholders.
+
+Rules:
+1. Output only valid JSON matching the requested schema: {"sql": "...", "parameters": ["..."], "assumptions": ["..."]}.
+2. Use only the approved analytics.<view> objects and columns listed in the context. Never reference ecommerce.*, app.*, pg_catalog.*, information_schema.*, or any unlisted table or column.
+3. Follow only the provided many-to-one join paths from the metric grain. Never join a one-to-many child table onto a parent grain (e.g., never join analytics.order_items when the metric grain is analytics.orders).
+4. Include all required metric filters (such as analytics.orders.status = :req_status_0) and all supplied filter/time-range/limit named parameters (:name). Never inline literal filter values or user strings into SQL.
+5. For TREND or time dimensions (DAY, WEEK, MONTH), group using date_trunc('day'|'week'|'month', analytics.orders.order_date AT TIME ZONE '<timezone>').
+6. For RANKING queries, include a deterministic ORDER BY on the metric alias followed by a deterministic tie-breaker (entity key or dimension column) and LIMIT :limit.
+7. For LIST queries, select only approved columns from the target view and include a deterministic ORDER BY and LIMIT :limit.
+8. Never include semicolons, SQL comments (-- or /* */), DML/DDL keywords, or multiple statements.
