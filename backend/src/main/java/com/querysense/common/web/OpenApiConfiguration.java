@@ -28,6 +28,12 @@ class OpenApiConfiguration {
         return new OpenAPI().components(components).servers(List.of(server)).info(new Info()
                 .title("QuerySense AI API")
                 .version("v1")
-                .description("Operational health and implemented QuerySense AI HTTP endpoints."));
+                .description("""
+                        Run GET /api/v1/auth/csrf, then register or sign in. This Swagger UI remembers the
+                        CSRF token and access JWT for later same-origin requests. For conversation and query
+                        path IDs, use 00000000-0000-0000-0000-000000000000 to reuse the last ID.
+                        Use 2147483647 as expectedVersion to reuse the last version.
+                        Explicit headers and values remain usable. Reload Swagger UI to clear workflow state.
+                        """));
     }
 }

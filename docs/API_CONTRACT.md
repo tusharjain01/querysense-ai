@@ -31,6 +31,12 @@ The frontend keeps access tokens in memory and tries the refresh cookie when ent
 
 ### Testing authentication in Postman
 
+Import the [QuerySense Postman collection](postman/QuerySense.postman_collection.json) for the prewired workflow. Its default `baseUrl` is `http://127.0.0.1:8080`. For Render, set it to `https://querysense-ai.onrender.com` and begin again at **Get CSRF**. Keep Postman's cookie jar enabled and use one hostname throughout a run.
+
+The collection saves CSRF and access tokens after successful responses and carries the conversation ID, version, query ID, and idempotency key forward. **Replay last message** reuses its original body and key. Use the mock message folder with the deterministic provider or edit the question and answers to match your configured provider. The optional Actuator folder is for individual checks before sign-out.
+
+Set `email` and `password` locally to sign in to an existing test account. Registration resolves Postman’s random email and password variables and saves the generated pair for the next sign-in. Set collection variables manually only when signing in to an existing account. Keep login credentials and tokens out of shared Postman exports.
+
 Import `http://127.0.0.1:8080/v3/api-docs` in Postman and generate a collection. If the import generates a relative server URL, set the collection's base URL to `http://127.0.0.1:8080`. Use the same hostname for every request so Postman can retain the cookies in its cookie jar.
 
 1. Send **Get a CSRF token**. Copy the JSON `token` into the `X-XSRF-TOKEN` header for register, login, refresh, and logout.
@@ -41,6 +47,8 @@ Import `http://127.0.0.1:8080/v3/api-docs` in Postman and generate a collection.
 The OpenAPI document is also available through Swagger UI at `http://127.0.0.1:8080/swagger-ui.html`. A working authentication flow requires the application schema in Neon.
 
 ## Structured query intent
+
+An explicit bounded request such as “List the 3 most recent orders” uses the approved orders view, sorted by order date descending and then order ID descending. This path uses a bound limit and passes through the standard SQL validator and read-only execution service without needing a model call. A vague period such as “recent orders” requires clarification even if the inferred intent already sorts by recency. If the user supplies a date window for a descending order list, the query binds an inclusive start and exclusive end and keeps the same sort order.
 
 Phase 7 defines an internal JSON contract consumed by the backend. There is no intent or arbitrary prompt endpoint in this phase.
 
@@ -70,7 +78,7 @@ Phase 7 defines an internal JSON contract consumed by the backend. There is no i
 }
 ```
 
-- `LIST` requires an approved entity and describes rows without grouping. `AGGREGATION` summarizes a single metric. `RANKING` requires a metric, a dimension, and `ASC` or `DESC`. Sort direction is currently supported only for ranking. `COMPARISON` compares dimension buckets or two periods for one metric. `TREND` requires exactly one time dimension and can include compatible categorical dimensions. `DISTRIBUTION` requires one categorical dimension and one metric.
+- `LIST` requires an approved entity and describes rows without grouping. `AGGREGATION` summarizes a single metric. `RANKING` requires a metric, a dimension, and `ASC` or `DESC`. Ranking accepts either direction. The bounded recent-orders listing uses descending order-date sorting. `COMPARISON` compares dimension buckets or two periods for one metric. `TREND` requires exactly one time dimension and can include compatible categorical dimensions. `DISTRIBUTION` requires one categorical dimension and one metric.
 - Entities are approved view names, such as `orders`. Metrics and dimensions are canonical catalog IDs. For metric operations, an explicit entity must match the metric grain. Filters must target approved columns reachable without a one-to-many join. Text supports `EQ`, `NE`, and `IN`. Numeric filters also support `LT`, `LTE`, `GT`, and `GTE`. Each filter has one value except `IN`, which accepts up to 20. Values are strings or JSON numbers according to the column type, with integer and numeric precision checked. Multiple filters are conjunctive. Catalog-required filters still apply.
 - The model proposes periods symbolically. Supported kinds are `TODAY`, `YESTERDAY`, `THIS_WEEK`, `LAST_WEEK`, `THIS_MONTH`, `LAST_MONTH`, `THIS_YEAR`, `LAST_YEAR`, `LAST_N_DAYS`, and `ABSOLUTE`. Java resolves them into UTC half-open intervals using the instant captured before the model call. Weeks start Monday, and trailing N days means 1–366 complete calendar days before today. Absolute periods use ISO local dates with an exclusive end. `BUSINESS_TIMEZONE` overrides the catalog default of `Asia/Kolkata`.
 - Omitted limits remain null. An explicit limit is an integer from 1 through `INTENT_MAX_RESULTS`, which defaults to 100 and can be configured up to 1000.
@@ -190,3 +198,26 @@ Malformed JSON and invalid parameter types also use `INVALID_REQUEST`. They can 
 | 504 | `QUERY_TIMEOUT` | Database query timed out |
 
 Other framework 4xx responses use `HTTP_ERROR` and preserve their HTTP status. Domain codes are defined now for later route implementations. In the planned conversation flow, an accepted terminal turn failure persists its outcome and advances the version before the client refetches. CSV export uses stored snapshots and quoted, formula-safe fields.
+
+## Run the security and Redis smoke sequence
+
+[Swagger](swagger.yaml) lists the endpoints, local and production servers, and manual order. Swagger UI sends one request at a time. Use the runner to carry forward CSRF tokens, cookie jars, access tokens, versions and idempotency keys.
+
+For manual testing, import `docs/swagger.yaml` into Postman or use the backend's generated Swagger UI at `http://127.0.0.1:8080/swagger-ui.html` with the debug Compose override. For auth POST requests, send the CSRF header and retain the cookie jar. For protected requests, authorize with the access token from login. Keep a separate cookie jar for the second user when testing ownership.
+
+The spec includes the exposed Actuator information and metric operations. Use the local debug backend URL or the combined Render service for those operations. The default Nginx route exposes health and the specific authenticated cache counter.
+
+```sh
+# Start and test an isolated Compose stack with synthetic data and mock AI.
+RUN_API_SEQUENCE=1 ./scripts/smoke-compose.sh
+
+# Or use an already running local stack. Rebuild Nginx to expose the cache metric.
+python3 scripts/api-sequence.py --base-url http://127.0.0.1:5173
+
+# Production opt-in. Creates two synthetic accounts, which remain in the database.
+python3 scripts/api-sequence.py --base-url https://querysense-ai.onrender.com --allow-production-writes
+```
+
+The runner checks anonymous denial, missing CSRF denial, owner isolation, version conflicts, idempotent replay, CSV caching headers and refresh rotation. It samples `querysense.cache.access` with `tag=result:hit` before and after repeated conversation reads. The counter is instance-wide, so an isolated stack gives the strongest cache evidence. The script deletes its conversation and signs out where possible. The API has no account deletion endpoint.
+
+The default answers match the deterministic mock. For a different configured model, provide a known supported `--question` and repeat `--answer` in the expected clarification order. A production run can consume model quota. The runner prints status codes and paths without response bodies or credentials.

@@ -166,9 +166,18 @@ class IntentExtractionServiceTest {
     @Test
     void rejectsSortDirectionWithoutRanking() {
         respond(new IntentProposal(true, QueryOperation.LIST, "orders", null, null, null, null, null,
-                SortDirection.DESC, null, null));
-        assertThat(service.extract("List orders descending").unsupportedReason())
+                SortDirection.ASC, null, null));
+        assertThat(service.extract("List orders ascending").unsupportedReason())
                 .isEqualTo(IntentAnalysis.UnsupportedReason.INCOMPATIBLE_SELECTION);
+    }
+
+    @Test
+    void recognizesAnExplicitRecentOrderLimitWithoutModelInference() {
+        var result = service.extract("List the 3 most recent orders.");
+        assertThat(result.status()).isEqualTo(IntentAnalysis.Status.CLEAR);
+        assertThat(result.intent().recentOrderList()).isTrue();
+        assertThat(result.intent().limit()).isEqualTo(3);
+        verifyNoInteractions(gateway);
     }
 
     private void respond(IntentProposal proposal) {

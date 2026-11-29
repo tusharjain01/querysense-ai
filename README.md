@@ -8,7 +8,7 @@ QuerySense is an analytics workspace for asking questions about synthetic e-comm
 - Register, sign in, and explore the workspace with a first-sign-in tour.
 - Run analytics queries, choose clarification options, or answer in free text. Review results, assumptions, and generated SQL, then export eligible results as CSV.
 - Reopen earlier conversations, search query history, and explore approved views and business definitions.
-- Use deterministic mock AI for local testing or configure Gemini with optional Groq failover.
+- Use deterministic mock AI for local testing or configure Gemini with optional OpenRouter failover.
 
 ## Architecture
 
@@ -21,7 +21,7 @@ flowchart LR
     S --> G[AI gateway]
     S --> V[SQL validation and execution]
     V --> D[(Read-only analytics views)]
-    G --> M[Mock, Gemini, or Groq]
+    G --> M[Mock, Gemini, or OpenRouter]
 ```
 
 **Stack** — Java 21, Spring Boot, Spring AI, Spring Security, Maven, PostgreSQL, Redis, JDBC, JSqlParser and Resilience4j. The frontend uses React, TypeScript, Vite, Tailwind, shadcn/ui and TanStack Query. Verification uses JUnit, Testcontainers, Vitest, Testing Library and Playwright.
@@ -54,7 +54,7 @@ To use your existing Neon databases, fill the runtime settings in an ignored `.e
 
 ### AI modes
 
-Use `LLM_PROVIDER=mock` and `LLM_FALLBACK=none` for the scripted, credential-free path. To ask new questions, set `LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, and `LLM_MODEL` in the backend environment. The optional Groq fallback also needs its own key and model. See the [AI integration guide](docs/AI_INTEGRATION.md).
+Use `LLM_PROVIDER=mock` and `LLM_FALLBACK=none` for the scripted, credential-free path. To ask new questions, set `LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, and `LLM_MODEL` in the backend environment. The optional OpenRouter fallback also needs its own key and model. See the [AI integration guide](docs/AI_INTEGRATION.md).
 
 ## API examples
 

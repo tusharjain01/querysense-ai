@@ -77,6 +77,21 @@ class SqlGenerationServiceTest {
     }
 
     @Test
+    void appliesAClarifiedDateRangeToTheDeterministicOrderList() {
+        var intent = new QueryIntent(QueryOperation.LIST, "orders", null,
+                List.of(), List.of(), FEB, null, SortDirection.DESC, 3);
+
+        var result = service.generate(intent);
+
+        assertThat(result.sql()).contains("analytics.orders.order_date >= :time_start",
+                "analytics.orders.order_date < :time_end", "order_date DESC, analytics.orders.order_id DESC");
+        assertThat(result.parameters()).containsExactly(QueryParameter.integer("limit", 3),
+                QueryParameter.timestamp("time_start", FEB.startInclusive()),
+                QueryParameter.timestamp("time_end", FEB.endExclusive()));
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
     void generatesAggregationWithRequiredStatusAndDateFilters() {
         var intent = new QueryIntent(QueryOperation.AGGREGATION, null, "REVENUE",
                 List.of(), List.of(), FEB, null, null, null);

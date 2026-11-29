@@ -3,24 +3,29 @@ info:
   title: QuerySense AI API
   version: v1
   description: |
-    Implemented REST APIs for QuerySense AI (Phases 1–11).
-    Import this file into Postman and run the endpoints in sequence:
-    1. Health checks (`GET /actuator/health/readiness`)
-    2. `GET /api/v1/auth/csrf` (Postman stores the `querysense_csrf` cookie automatically; copy `token` into `X-XSRF-TOKEN`)
-    3. `POST /api/v1/auth/register` (with `X-XSRF-TOKEN`)
-    4. `POST /api/v1/auth/login` (with `X-XSRF-TOKEN`; copy `accessToken` into Bearer Auth)
-    5. `GET /api/v1/auth/me` (Bearer Auth)
-    6. `POST /api/v1/conversations` (Bearer Auth; copy `id` and `version`)
-    7. `GET /api/v1/conversations` and `GET /api/v1/conversations/{id}`
-    8. `PATCH /api/v1/conversations/{id}` (send `expectedVersion: 0`; updates `version` to `1`)
-    9. `POST /api/v1/conversations/{id}/messages` (send `expectedVersion: 1` and a UUID in `Idempotency-Key`; for multi-turn clarification, reply with an option `id` like `"operation:LIST"` using the new `version`)
-    10. `GET /api/v1/conversations/{id}/messages`
-    11. `DELETE /api/v1/conversations/{id}` (soft delete)
-    12. `POST /api/v1/auth/refresh` and `POST /api/v1/auth/logout` (with `X-XSRF-TOKEN` + `querysense_refresh` cookie)
+    QuerySense AI REST API and security/cache smoke sequence.
+    Use scripts/api-sequence.py for a repeatable run. Swagger UI can run each
+    operation manually but does not run a multi-account sequence or automatically
+    carry CSRF tokens, version numbers and idempotency keys across requests.
+
+    For manual checks, pick the server first. Fetch a CSRF token and retain the
+    cookies from that response. Under Authorize, enter the masked token for
+    csrfToken and the access JWT for bearerAuth without the Bearer prefix.
+    Use separate cookie jars for ownership checks and keep the hostname fixed.
+
+    Run order: health checks; anonymous and CSRF denial controls; register two
+    synthetic accounts and sign in; read profile and schema; create conversation;
+    verify ownership and Redis hit counters; rename and reject stale version;
+    send and replay messages; inspect history, detail and CSV; delete the
+    conversation; rotate the refresh cookie, sign out, and verify refresh denial.
 
 servers:
+  - url: http://127.0.0.1:5173
+    description: Local Docker Compose through Nginx
   - url: http://127.0.0.1:8080
-    description: Local Spring Boot API
+    description: Local Spring Boot via the optional debug port
+  - url: https://querysense-ai.onrender.com
+    description: Production Render service
 
 tags:
   - name: 1. Health
@@ -30,7 +35,9 @@ tags:
   - name: 3. Conversations
     description: Owner-scoped conversation CRUD, optimistic versioning, idempotency, and multi-turn messages
   - name: 4. Queries
-    description: Persisted query result snapshots and formula-safe CSV export
+    description: Query history, persisted results and formula-safe CSV export
+  - name: 5. Catalog
+    description: Approved analytics views and business definitions
 
 paths:
   /actuator/health:
@@ -236,6 +243,15 @@ paths:
       responses:
         "201":
           description: Conversation created
+          links:
+            ReadConversation:
+              operationId: getConversation
+              parameters:
+                id: '$response.body#/id'
+            ReadMessages:
+              operationId: listMessages
+              parameters:
+                id: '$response.body#/id'
           content:
             application/json:
               schema:
@@ -391,6 +407,193 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
 
+  /actuator/info:
+    get:
+      tags: [1. Health]
+      operationId: getApplicationInfo
+      summary: Read application information
+      security:
+        - bearerAuth: []
+      servers:
+        - url: http://127.0.0.1:8080
+          description: Local Spring Boot via the optional debug port
+        - url: https://querysense-ai.onrender.com
+          description: Production Render service
+      responses:
+        "200":
+          description: Configured application metadata, which may be empty
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          description: Bearer token required
+
+  /actuator/metrics:
+    get:
+      tags: [1. Health]
+      operationId: listMetricNames
+      summary: List available Actuator metrics
+      security:
+        - bearerAuth: []
+      servers:
+        - url: http://127.0.0.1:8080
+          description: Local Spring Boot via the optional debug port
+        - url: https://querysense-ai.onrender.com
+          description: Production Render service
+      responses:
+        "200":
+          description: Registered metric names
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [names]
+                properties:
+                  names:
+                    type: array
+                    items: {type: string}
+        "401":
+          description: Bearer token required
+
+  /actuator/metrics/{metricName}:
+    get:
+      tags: [1. Health]
+      operationId: getMetric
+      summary: Read a registered metric
+      security:
+        - bearerAuth: []
+      servers:
+        - url: http://127.0.0.1:8080
+          description: Local Spring Boot via the optional debug port
+        - url: https://querysense-ai.onrender.com
+          description: Production Render service
+      parameters:
+        - name: metricName
+          in: path
+          required: true
+          schema: {type: string, example: http.server.requests}
+        - name: tag
+          in: query
+          description: Optional tag filters using key:value syntax
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+      responses:
+        "200":
+          description: Metric measurements and available tags
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MetricResponse"}
+        "401":
+          description: Bearer token required
+        "404":
+          description: Metric or requested tag combination was not found
+
+  /actuator/metrics/querysense.cache.access:
+    get:
+      tags: [1. Health]
+      operationId: getConversationCacheMetric
+      summary: Read the conversation cache counter
+      description: Sample the hit count before and after two reads of an owned conversation.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tag
+          in: query
+          schema:
+            type: string
+            example: result:hit
+      responses:
+        "200":
+          description: Counter and matching measurements
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MetricResponse"}
+        "401":
+          description: Authentication required
+        "404":
+          description: Metric has no matching measurements or is unavailable
+
+  /api/v1/schema:
+    get:
+      tags: [5. Catalog]
+      operationId: getApprovedSchema
+      summary: List approved views, columns, and relationships
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Approved schema
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, businessTimezone, tables, relationships]
+                additionalProperties: true
+        "401":
+          description: Authentication required
+
+  /api/v1/schema/glossary:
+    get:
+      tags: [5. Catalog]
+      operationId: getBusinessGlossary
+      summary: List approved business metrics and dimensions
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Business glossary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, businessTimezone, metrics, dimensions]
+                additionalProperties: true
+        "401":
+          description: Authentication required
+
+  /api/v1/queries:
+    get:
+      tags: [4. Queries]
+      operationId: listQueryHistory
+      summary: List owned query history
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          schema: {type: integer}
+        - name: search
+          in: query
+          schema: {type: string}
+        - name: status
+          in: query
+          schema: {type: string}
+        - name: from
+          in: query
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          schema: {type: string, format: date-time}
+      responses:
+        "200":
+          description: Owned history page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, size, totalElements, totalPages, hasMore]
+                additionalProperties: true
+        "401":
+          description: Authentication required
+
   /api/v1/queries/{id}:
     get:
       tags:
@@ -440,6 +643,11 @@ paths:
       responses:
         "200":
           description: CSV attachment
+          headers:
+            Cache-Control:
+              schema: {type: string, example: no-store}
+            Content-Disposition:
+              schema: {type: string}
           content:
             text/csv:
               schema:
@@ -580,6 +788,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Missing or invalid CSRF token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
 
   /api/v1/auth/logout:
     post:
@@ -607,6 +821,21 @@ components:
       description: Token from GET /api/v1/auth/csrf (must match the querysense_csrf cookie).
 
   schemas:
+    MetricResponse:
+        type: object
+        properties:
+          name:
+            type: string
+          measurements:
+            type: array
+            items:
+              type: object
+              properties:
+                statistic:
+                  type: string
+                value:
+                  type: number
+
     CsrfResponse:
       type: object
       properties:

@@ -91,7 +91,9 @@ final class IntentValidator {
         var ambiguities = readAmbiguities(proposal, entity, metric);
         require(period == null || !ambiguities.containsKey(TIME_RANGE));
         require(comparison == null || !ambiguities.containsKey(COMPARISON_TIME_RANGE));
-        if (operation != null && operation != QueryOperation.RANKING
+        boolean recentOrderList = operation == QueryOperation.LIST && "orders".equals(entity)
+                && proposal.sortDirection() == SortDirection.DESC && filters.isEmpty();
+        if (operation != null && operation != QueryOperation.RANKING && !recentOrderList
                 && (proposal.sortDirection() != null || ambiguities.containsKey(SORT_DIRECTION))) {
             return unsupported(INCOMPATIBLE_SELECTION);
         }

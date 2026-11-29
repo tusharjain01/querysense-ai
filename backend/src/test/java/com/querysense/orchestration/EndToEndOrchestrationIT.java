@@ -3,6 +3,9 @@ package com.querysense.orchestration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.querysense.analytics.fixture.SyntheticDataGenerator;
 import com.querysense.analytics.fixture.SyntheticDataGenerator.Settings;
+import com.querysense.llm.LlmGateway;
+import com.querysense.llm.LlmRequest;
+import com.querysense.llm.LlmResult;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.Map;
@@ -13,6 +16,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -100,6 +107,84 @@ class EndToEndOrchestrationIT {
 
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class RecentOrdersFixture {
+        @Bean
+        @Primary
+        LlmGateway recentOrdersGateway(@Qualifier("llmGateway") LlmGateway delegate, ObjectMapper mapper) {
+            return new LlmGateway() {
+                @Override
+                public LlmResult<String> generateText(LlmRequest request) {
+                    return delegate.generateText(request);
+                }
+
+                @Override
+                public <T> LlmResult<T> generateStructured(LlmRequest request, Class<T> type) {
+                    if (request.template() == LlmRequest.Template.INTENT_EXTRACTION_V1
+                            && "Show recent orders".equals(request.userInput())) {
+                        var proposal = mapper.createObjectNode().put("supported", true).put("operation", "LIST")
+                                .put("entity", "orders").put("sortDirection", "DESC").put("limit", 3);
+                        return new LlmResult<>(mapper.convertValue(proposal, type), "mock", null,
+                                new LlmResult.Usage(null, null, null));
+                    }
+                    return delegate.generateStructured(request, type);
+                }
+            };
+        }
+    }
+
+    @Test
+    void vagueRecentOrdersWaitForAWindowAndApplyItInPostgres() throws Exception {
+        String question = "Show recent orders";
+        String authorization = "Bearer " + registerAndLogin();
+        var created = mvc.perform(post(CONVERSATIONS).header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Recent orders by date\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        String messages = CONVERSATIONS + "/" + field(created, "id") + "/messages";
+
+        var first = mvc.perform(post(messages).header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("content", question, "expectedVersion", 0))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.clarification.field").value("TIME_RANGE"))
+                .andExpect(jsonPath("$.queryId").doesNotExist()).andReturn();
+        long version = json.readTree(first.getResponse().getContentAsString())
+                .path("conversation").path("version").asLong();
+
+        var completed = mvc.perform(post(messages).header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "content", "2000-01-01 to 2000-01-02", "expectedVersion", version))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.assistantMessage.responseType").value("COMPLETED"))
+                .andExpect(jsonPath("$.result.rowCount").value(0))
+                .andExpect(jsonPath("$.queryId").isNotEmpty()).andReturn();
+        assertThat(field(completed, "sql")).contains("order_date >= :time_start", "order_date < :time_end",
+                "order_date DESC", "order_id DESC", "LIMIT :limit");
+    }
+
+    @Test
+    void listsRecentOrdersThroughTheApiWithoutDateClarification() throws Exception {
+        String authorization = "Bearer " + registerAndLogin();
+        var created = mvc.perform(post(CONVERSATIONS).header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Recent orders\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        String id = field(created, "id");
+
+        var turn = mvc.perform(post(CONVERSATIONS + "/" + id + "/messages")
+                        .header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"List the 3 most recent orders.\",\"expectedVersion\":0}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.assistantMessage.responseType").value("COMPLETED"))
+                .andExpect(jsonPath("$.result.rowCount").value(3))
+                .andExpect(jsonPath("$.metrics.llmCalls").value(0))
+                .andExpect(jsonPath("$.queryId").isNotEmpty()).andReturn();
+        assertThat(field(turn, "sql")).contains("order_date DESC", "order_id DESC", "LIMIT :limit");
+        mvc.perform(get(QUERIES + "/" + field(turn, "queryId") + "/export")
+                        .header("Authorization", authorization))
+                .andExpect(status().isOk());
+    }
 
     @Test
     void ambiguousPromptThroughClarificationToSafeExecutionReloadAndCsvExport() throws Exception {

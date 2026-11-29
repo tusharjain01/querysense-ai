@@ -4,6 +4,7 @@ import com.querysense.analytics.intent.AmbiguityCandidate;
 import com.querysense.analytics.intent.AmbiguityCandidate.Field;
 import com.querysense.analytics.intent.QueryIntent;
 import com.querysense.analytics.intent.QueryOperation;
+import com.querysense.analytics.intent.SortDirection;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +33,21 @@ class AmbiguityDetectorsTest {
                 .containsExactly(new Ambiguity(AmbiguityType.TEMPORAL, Field.TIME_RANGE, List.of()),
                         new Ambiguity(AmbiguityType.TEMPORAL, Field.DIMENSION, List.of("DAY", "WEEK", "MONTH")));
         assertThat(detectors.temporalDetector().detect(context(QueryOperation.LIST, "Orders"))).isEmpty();
+    }
+
+    @Test
+    void onlySkipsVagueTimeForAnExplicitBoundedLatestOrdersRequest() {
+        var intent = new QueryIntent(QueryOperation.LIST, "orders", null, List.of(), List.of(),
+                null, null, SortDirection.DESC, 3);
+        var detector = detectors.temporalDetector();
+
+        assertThat(detector.detect(new AmbiguityDetector.Context(intent, List.of(), "List the 3 most recent orders.")))
+                .isEmpty();
+        assertThat(detector.detect(new AmbiguityDetector.Context(intent, List.of(), "Show recent orders")))
+                .extracting(Ambiguity::field).containsExactly(Field.TIME_RANGE);
+        var timeCandidate = new AmbiguityCandidate(Field.TIME_RANGE, List.of());
+        assertThat(detector.detect(new AmbiguityDetector.Context(intent, List.of(timeCandidate),
+                "List the 3 most recent orders."))).extracting(Ambiguity::field).containsExactly(Field.TIME_RANGE);
     }
 
     @Test

@@ -16,7 +16,7 @@ import java.util.concurrent.TimeoutException;
 
 import static com.querysense.llm.LlmException.Reason.*;
 
-final class GroqLlmProvider implements LlmProvider, AutoCloseable {
+final class OpenRouterLlmProvider implements LlmProvider, AutoCloseable {
     private final ObjectMapper mapper;
     private final URI endpoint;
     private final String apiKey;
@@ -25,9 +25,9 @@ final class GroqLlmProvider implements LlmProvider, AutoCloseable {
     private final int maxTokens;
     private final HttpClient client;
 
-    GroqLlmProvider(ObjectMapper mapper, URI endpoint, String apiKey, String model, Duration timeout, int maxTokens) {
+    OpenRouterLlmProvider(ObjectMapper mapper, URI endpoint, String apiKey, String model, Duration timeout, int maxTokens) {
         if (apiKey.isEmpty() || apiKey.chars().anyMatch(character -> character < 33 || character > 126)) {
-            throw new IllegalArgumentException("GROQ_API_KEY must be a valid bearer token");
+            throw new IllegalArgumentException("OPENROUTER_API_KEY must be a valid bearer token");
         }
         this.mapper = mapper;
         this.endpoint = endpoint;
@@ -40,18 +40,19 @@ final class GroqLlmProvider implements LlmProvider, AutoCloseable {
 
     @Override
     public String name() {
-        return "groq";
+        return "openrouter";
     }
 
     @Override
     public LlmResult<String> complete(LlmRequest.Template template, String instructions, String userInput,
                                       boolean structured) {
         var body = mapper.createObjectNode();
-        body.put("model", model).put("max_completion_tokens", maxTokens);
+        body.put("model", model).put("max_tokens", maxTokens);
         body.set("messages", mapper.valueToTree(List.of(
                 Map.of("role", "system", "content", instructions), Map.of("role", "user", "content", userInput))));
         if (structured) {
             body.putObject("response_format").put("type", "json_object");
+            body.putObject("provider").put("require_parameters", true);
         }
         var request = HttpRequest.newBuilder(endpoint).timeout(timeout)
                 .header("Authorization", "Bearer " + apiKey).header("Content-Type", "application/json")
@@ -90,7 +91,7 @@ final class GroqLlmProvider implements LlmProvider, AutoCloseable {
 
     private static LlmException.Reason reason(int status) {
         return switch (status) {
-            case 401, 403, 404 -> MISCONFIGURED;
+            case 401, 402, 403, 404 -> MISCONFIGURED;
             case 408, 504 -> TIMEOUT;
             case 429 -> RATE_LIMITED;
             case 500, 502, 503 -> UNAVAILABLE;

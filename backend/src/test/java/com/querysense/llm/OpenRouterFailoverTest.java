@@ -19,11 +19,11 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-class GroqFailoverTest {
+class OpenRouterFailoverTest {
     record Check(@NotBlank String status) {}
 
     @Test
-    void fallsBackOnRateLimitAndValidatesTheGroqResponse() throws Exception {
+    void fallsBackOnRateLimitAndValidatesTheOpenRouterResponse() throws Exception {
         var calls = new AtomicInteger();
         var body = new AtomicReference<String>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -47,20 +47,21 @@ class GroqFailoverTest {
         when(primary.complete(any(), anyString(), anyString(), anyBoolean()))
                 .thenThrow(new LlmException(RATE_LIMITED), new LlmException(INVALID_RESPONSE));
         try (var validator = Validation.buildDefaultValidatorFactory();
-             var groq = new GroqLlmProvider(mapper, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
+             var openrouter = new OpenRouterLlmProvider(mapper, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
                      "synthetic-key", "synthetic-model", settings.timeout(), 128)) {
             var meters = new SimpleMeterRegistry();
             var gateway = new DefaultLlmGateway(primary, settings, mapper, validator.getValidator(),
                     LlmConfiguration.circuitBreaker(settings), meters,
-                    new DefaultLlmGateway.Fallback(groq, LlmConfiguration.circuitBreaker(settings)));
+                    new DefaultLlmGateway.Fallback(openrouter, LlmConfiguration.circuitBreaker(settings)));
             var request = new LlmRequest(LlmRequest.Template.PROVIDER_CHECK_V1, "synthetic check");
 
             var result = gateway.generateStructured(request, Check.class);
-            assertThat(result.provider()).isEqualTo("groq");
+            assertThat(result.provider()).isEqualTo("openrouter");
             assertThat(result.value()).isEqualTo(new Check("OK"));
             assertThat(result.usage().totalTokens()).isEqualTo(5);
             var sent = mapper.readTree(body.get());
             assertThat(sent.path("response_format").path("type").asText()).isEqualTo("json_object");
+            assertThat(sent.path("provider").path("require_parameters").asBoolean()).isTrue();
             assertThat(sent.path("messages").path(1).path("content").asText()).isEqualTo("synthetic check");
             assertThat(meters.get("querysense.llm.failover").tag("reason", "RATE_LIMITED").counter().count())
                     .isEqualTo(1);
@@ -79,7 +80,7 @@ class GroqFailoverTest {
         var primary = mock(LlmProvider.class);
         var fallback = mock(LlmProvider.class);
         when(primary.name()).thenReturn("gemini");
-        when(fallback.name()).thenReturn("groq");
+        when(fallback.name()).thenReturn("openrouter");
         when(fallback.complete(any(), anyString(), anyString(), anyBoolean()))
                 .thenThrow(new LlmException(UNAVAILABLE));
         var primaryBreaker = LlmConfiguration.circuitBreaker(settings);

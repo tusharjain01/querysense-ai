@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles({"test", "smoke"})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
         "querysense.llm.provider=gemini",
+        "querysense.llm.fallback=none",
         "querysense.llm.max-attempts=1"
 })
 class GeminiLiveIT {

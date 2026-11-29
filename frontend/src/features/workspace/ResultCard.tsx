@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import {
   flexRender,
   getCoreRowModel,
@@ -18,20 +18,6 @@ import {
   Info,
   Table as TableIcon,
 } from 'lucide-react'
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
 import { Button } from '@/components/ui/button'
 import { downloadQueryCsv, workspaceErrorMessage } from './workspaceApi'
 import type {
@@ -52,14 +38,7 @@ type Props = {
 
 type Tab = 'table' | 'chart' | 'sql'
 
-const CHART_COLORS = [
-  '#4f46e5',
-  '#6366f1',
-  '#818cf8',
-  '#0ea5e9',
-  '#14b8a6',
-  '#f59e0b',
-]
+const QueryChart = lazy(() => import('./QueryChart'))
 
 const SQL_KEYWORDS = new Set([
   'SELECT',
@@ -388,58 +367,9 @@ export function ResultCard({
         )}
 
         {tab === 'chart' && suggestedChart && chartData.length > 0 && (
-          <div className="h-72 w-full" aria-label="Query chart visualization">
-            <ResponsiveContainer width="100%" height="100%">
-              {suggestedChart.type === 'LINE' ? (
-                <LineChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                  <XAxis dataKey="x" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip />
-                  <Line
-                    type="monotone"
-                    dataKey="y"
-                    name={suggestedChart.yColumn}
-                    stroke="#4f46e5"
-                    strokeWidth={2}
-                  />
-                </LineChart>
-              ) : suggestedChart.type === 'PIE' ? (
-                <PieChart>
-                  <Tooltip />
-                  <Pie
-                    data={chartData}
-                    dataKey="y"
-                    nameKey="x"
-                    cx="50%"
-                    cy="50%"
-                    outerRadius={95}
-                    label
-                  >
-                    {chartData.map((_entry, idx) => (
-                      <Cell
-                        key={idx}
-                        fill={CHART_COLORS[idx % CHART_COLORS.length]}
-                      />
-                    ))}
-                  </Pie>
-                </PieChart>
-              ) : (
-                <BarChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                  <XAxis dataKey="x" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip />
-                  <Bar
-                    dataKey="y"
-                    name={suggestedChart.yColumn}
-                    fill="#4f46e5"
-                    radius={[4, 4, 0, 0]}
-                  />
-                </BarChart>
-              )}
-            </ResponsiveContainer>
-          </div>
+          <Suspense fallback={<p role="status">Loading chart…</p>}>
+            <QueryChart chartData={chartData} suggestedChart={suggestedChart} />
+          </Suspense>
         )}
 
         {tab === 'sql' && (

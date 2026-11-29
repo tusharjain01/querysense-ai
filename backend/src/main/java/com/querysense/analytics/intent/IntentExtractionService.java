@@ -43,6 +43,11 @@ public class IntentExtractionService {
         if (question == null || question.isBlank() || question.length() > 8_000) {
             throw IntentValidator.invalid();
         }
+        var recentOrders = RecentOrderRequest.limit(question);
+        if (recentOrders.isPresent()) {
+            return revalidate(new QueryIntent(QueryOperation.LIST, "orders", null, List.of(), List.of(),
+                    null, null, SortDirection.DESC, recentOrders.getAsInt()), List.of());
+        }
         var receivedAt = clock.instant();
         var matches = registry.link(question);
         var request = new LlmRequest(LlmRequest.Template.INTENT_EXTRACTION_V1, question, context(matches));

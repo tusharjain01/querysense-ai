@@ -116,6 +116,28 @@ public class SqlGenerationService {
                 && validated.limit() == null) {
             throw new ApiException(ErrorCode.INVALID_INTENT);
         }
+        if (validated.recentOrderList()) {
+            var parameters = new ArrayList<QueryParameter>();
+            parameters.add(QueryParameter.integer("limit", validated.limit()));
+            String datePredicate = "";
+            if (validated.timeRange() != null) {
+                parameters.add(QueryParameter.timestamp("time_start", validated.timeRange().startInclusive()));
+                parameters.add(QueryParameter.timestamp("time_end", validated.timeRange().endExclusive()));
+                datePredicate = """
+                        WHERE analytics.orders.order_date >= :time_start
+                          AND analytics.orders.order_date < :time_end
+                        """;
+            }
+            var query = new GeneratedQuery("""
+                    SELECT analytics.orders.order_id, analytics.orders.customer_id, analytics.orders.order_date,
+                           analytics.orders.status, analytics.orders.total_amount
+                    FROM analytics.orders
+                    %sORDER BY analytics.orders.order_date DESC, analytics.orders.order_id DESC
+                    LIMIT :limit
+                    """.formatted(datePredicate).strip(), parameters,
+                    List.of("Ordered by most recent order date, with order ID breaking ties."), validated);
+            return new GenerationResult(query, new com.querysense.llm.LlmResult.Usage(null, null, null));
+        }
 
         // Resolve approved grain, joins, and allowed tables.
         String grain;

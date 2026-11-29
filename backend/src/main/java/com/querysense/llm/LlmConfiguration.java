@@ -63,26 +63,26 @@ class LlmConfiguration {
     }
 
     @Bean(destroyMethod = "close")
-    @ConditionalOnProperty(name = "querysense.llm.fallback", havingValue = "groq")
-    GroqLlmProvider groqLlmProvider(Environment environment, LlmSettings settings, ObjectMapper mapper) {
+    @ConditionalOnProperty(name = "querysense.llm.fallback", havingValue = "openrouter")
+    OpenRouterLlmProvider openrouterLlmProvider(Environment environment, LlmSettings settings, ObjectMapper mapper) {
         if (settings.provider() != LlmSettings.Provider.GEMINI) {
-            throw new IllegalArgumentException("Groq fallback requires Gemini as the primary provider");
+            throw new IllegalArgumentException("OpenRouter fallback requires Gemini as the primary provider");
         }
-        return new GroqLlmProvider(mapper, URI.create("https://api.groq.com/openai/v1/chat/completions"),
-                required(environment, "querysense.llm.groq-api-key", "GROQ_API_KEY", "LLM_FALLBACK=groq"),
-                required(environment, "querysense.llm.groq-model", "GROQ_MODEL", "LLM_FALLBACK=groq"),
+        return new OpenRouterLlmProvider(mapper, URI.create("https://openrouter.ai/api/v1/chat/completions"),
+                required(environment, "querysense.llm.openrouter-api-key", "OPENROUTER_API_KEY", "LLM_FALLBACK=openrouter"),
+                required(environment, "querysense.llm.openrouter-model", "OPENROUTER_MODEL", "LLM_FALLBACK=openrouter"),
                 settings.timeout(), settings.maxOutputTokens());
     }
 
     @Bean
     LlmGateway llmGateway(LlmProvider provider, LlmSettings settings, ObjectMapper mapper,
-                          Validator validator, MeterRegistry meters, ObjectProvider<GroqLlmProvider> groq,
+                          Validator validator, MeterRegistry meters, ObjectProvider<OpenRouterLlmProvider> openrouter,
                           Environment environment) {
         String configured = environment.getProperty("querysense.llm.fallback", "none");
-        if (!configured.equalsIgnoreCase("none") && !configured.equalsIgnoreCase("groq")) {
-            throw new IllegalArgumentException("LLM_FALLBACK must be none or groq");
+        if (!configured.equalsIgnoreCase("none") && !configured.equalsIgnoreCase("openrouter")) {
+            throw new IllegalArgumentException("LLM_FALLBACK must be none or openrouter");
         }
-        var secondary = groq.getIfAvailable();
+        var secondary = openrouter.getIfAvailable();
         var fallback = secondary == null ? null : new DefaultLlmGateway.Fallback(secondary, circuitBreaker(settings));
         return new DefaultLlmGateway(provider, settings, mapper, validator, circuitBreaker(settings), meters, fallback);
     }

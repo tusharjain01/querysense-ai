@@ -273,7 +273,11 @@ async function setupMockApi(
             outputTokens: 60,
             totalTokens: 260,
           },
-          suggestedChart: null,
+          suggestedChart: {
+            type: 'BAR',
+            xColumn: 'order_id',
+            yColumn: 'total_amount',
+          },
         },
       })
     }
@@ -422,6 +426,8 @@ test('register, login, new chat, option & free-text clarification, results, relo
   await page.getByRole('button', { name: 'Reply' }).click()
   await expect(page.getByRole('tab', { name: /Table/i })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Chart' }).click()
+  await expect(page.getByLabel('Query chart visualization')).toBeVisible()
 
   // Reload preserves conversation
   await page.reload()

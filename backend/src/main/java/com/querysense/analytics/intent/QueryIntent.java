@@ -10,6 +10,11 @@ public record QueryIntent(QueryOperation operation, String entity, String metric
         filters = List.copyOf(filters);
     }
 
+    public boolean recentOrderList() {
+        return operation == QueryOperation.LIST && "orders".equals(entity)
+                && sortDirection == SortDirection.DESC && filters.isEmpty();
+    }
+
     @Override
     public String toString() {
         return "QueryIntent[operation=" + operation + ", filter values redacted]";

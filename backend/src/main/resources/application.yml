@@ -59,8 +59,8 @@ querysense:
   llm:
     provider: ${LLM_PROVIDER:mock}
     fallback: ${LLM_FALLBACK:none}
-    groq-api-key: ${GROQ_API_KEY:}
-    groq-model: ${GROQ_MODEL:}
+    openrouter-api-key: ${OPENROUTER_API_KEY:}
+    openrouter-model: ${OPENROUTER_MODEL:}
     timeout: ${LLM_REQUEST_TIMEOUT:PT10S}
     total-timeout: ${LLM_TOTAL_TIMEOUT:PT25S}
     max-attempts: ${LLM_MAX_ATTEMPTS:2}

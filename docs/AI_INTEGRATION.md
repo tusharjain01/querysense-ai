@@ -29,11 +29,11 @@ Set `LLM_PROVIDER=gemini` to select the cloud provider. The project pins Spring 
 
 ## Resilience and telemetry
 
-### Optional Groq fallback
+### Optional OpenRouter fallback
 
-Keep `LLM_PROVIDER=gemini` and set `LLM_FALLBACK=groq`, `GROQ_API_KEY`, and `GROQ_MODEL` in the backend environment. The configured Groq model must support JSON Object Mode. Keys and model IDs stay server-side. Requests that fall back send their prompt and trusted context to Groq. [Groq API compatibility](https://console.groq.com/docs/openai) · [Groq structured outputs](https://console.groq.com/docs/structured-outputs)
+Keep `LLM_PROVIDER=gemini` and set `LLM_FALLBACK=openrouter`, `OPENROUTER_API_KEY`, and `OPENROUTER_MODEL` in the backend environment. The configured OpenRouter model must support JSON Object Mode. Keys and model IDs stay server-side. Requests that fall back send their prompt and trusted context to OpenRouter. [OpenRouter API reference](https://openrouter.ai/docs/api/reference/overview) · [JSON mode](https://openrouter.ai/docs/api/reference/parameters#response-format)
 
-The gateway tries Groq once after a Gemini rate limit, timeout, temporary outage, or open circuit, provided a full attempt fits the shared timeout budget. When deciding whether to retry Gemini, the gateway reserves time for the fallback attempt. Each provider has its own circuit breaker and usage metrics. Both responses use the same structured validation. The default `LLM_FALLBACK=none` retains the Gemini-only behavior. Recreate the backend container after changing the environment.
+The gateway tries OpenRouter once after a Gemini rate limit, timeout, temporary outage, or open circuit, provided a full attempt fits the shared timeout budget. When deciding whether to retry Gemini, the gateway reserves time for the fallback attempt. Each provider has its own circuit breaker and usage metrics. Both responses use the same structured validation. The default `LLM_FALLBACK=none` retains the Gemini-only behavior. Recreate the backend container after changing the environment.
 
 | Variable | Default | Behavior |
 |---|---|---|
@@ -54,13 +54,14 @@ The gateway records `querysense.llm.provider.attempt` timers by provider and out
 
 ## Verify
 
-Ordinary `./mvnw clean verify` uses mock responses and a loopback fake Google server. The live class is skipped unless explicitly enabled. To opt in after exporting the key and model from the root `.env`, run this in `backend/`.
+Ordinary `./mvnw clean verify` uses local fixtures and loopback provider servers. Both live checks are opt-in. Export the configured keys and models from the root `.env`, then run these commands from `backend/`.
 
 ```sh
 RUN_GEMINI_LIVE_TEST=true ./mvnw -Dit.test=GeminiLiveIT verify
+RUN_OPENROUTER_LIVE_TEST=true ./mvnw -Dit.test=OpenRouterLiveIT verify
 ```
 
-This tests one synthetic structured call against the configured model. It does not start a web server or expose a prompt endpoint. The default application starts in mock mode, and Phase 5 has no public model routes or SQL execution.
+Each test sends one synthetic structured request. The Gemini check disables fallback. The OpenRouter check simulates a Gemini rate limit, then uses the real configured OpenRouter model through the production gateway. These checks measure connectivity and structured response handling without exposing a public model endpoint.
 
 ## Planned consumers
 

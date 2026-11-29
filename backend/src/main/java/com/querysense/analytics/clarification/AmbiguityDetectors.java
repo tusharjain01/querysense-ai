@@ -2,6 +2,7 @@ package com.querysense.analytics.clarification;
 
 import com.querysense.analytics.intent.AmbiguityCandidate.Field;
 import com.querysense.analytics.intent.QueryOperation;
+import com.querysense.analytics.intent.RecentOrderRequest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -40,7 +41,8 @@ class AmbiguityDetectors {
         return context -> {
             var result = new ArrayList<Ambiguity>();
             if (context.intent().timeRange() == null && (context.flagged(TIME_RANGE)
-                    || VAGUE_TIME.matcher(context.question()).find())) {
+                    || VAGUE_TIME.matcher(context.question()).find()
+                    && !(context.intent().recentOrderList() && RecentOrderRequest.limit(context.question()).isPresent()))) {
                 result.add(new Ambiguity(TEMPORAL, TIME_RANGE, List.of()));
             }
             if (context.intent().operation() == QueryOperation.TREND

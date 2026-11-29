@@ -19,7 +19,7 @@
     "securityRejectedCases" : 4,
     "securityRejectionRate" : 0.13333333333333333,
     "p50LatencyMs" : 3,
-    "p95LatencyMs" : 7,
+    "p95LatencyMs" : 6,
     "totalLlmCalls" : 200,
     "totalTokens" : 0,
     "quotaFailures" : 0,

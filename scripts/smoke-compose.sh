@@ -18,7 +18,7 @@ compose() (
     set -a
     . "$env_file"
     set +a
-    LLM_PROVIDER=mock LLM_FALLBACK=none GEMINI_API_KEY= GROQ_API_KEY= LLM_MODEL= GROQ_MODEL= \
+    LLM_PROVIDER=mock LLM_FALLBACK=none GEMINI_API_KEY= OPENROUTER_API_KEY= LLM_MODEL= OPENROUTER_MODEL= \
         SPRING_PROFILES_ACTIVE=dev AUTH_SECURE_COOKIES=false \
         docker compose -p "$project" --env-file "$env_file" -f compose.yaml -f compose.local.yaml "$@"
 )
@@ -55,6 +55,9 @@ http -fsS "$base/workspace" | grep -q 'id="root"'
 http -fsS "$base/api/v1/auth/csrf" | grep -q '"token"'
 test "$(http -sS -o /dev/null -w '%{http_code}' "$base/api/v1/conversations")" = 401
 test "$(http -sS -o /dev/null -w '%{http_code}' "$base/assets/missing.js")" = 404
+if [ "${RUN_API_SEQUENCE:-0}" = 1 ]; then
+    python3 scripts/api-sequence.py --base-url "$base"
+fi
 for service in backend redis postgres; do
     container=$(compose --profile app ps -q "$service")
     bindings=$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$container")

@@ -29,7 +29,7 @@ Set these values in the host's environment:
 | Network | `SERVER_ADDRESS=0.0.0.0`; Render supplies `PORT` |
 | Auth | `AUTH_JWT_SECRET` from `openssl rand -base64 32`; `AUTH_SECURE_COOKIES=true` |
 | Database | `APP_DB_URL`, `APP_DB_USER`, `APP_DB_PASSWORD`, `ANALYTICS_DB_URL`, `ANALYTICS_DB_USER`, `ANALYTICS_DB_PASSWORD` |
-| Redis | `SPRING_DATA_REDIS_URL` with the provider's TLS `rediss://` URL |
+| Redis | `SPRING_DATA_REDIS_URL` with the Render Key Value **Internal URL** from the same workspace and region, or the TLS `rediss://` URL from an external provider |
 | AI | `LLM_PROVIDER=mock`, `LLM_FALLBACK=none` initially |
 | Sizing | Start with `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=55`, `APP_DB_POOL_SIZE=2`, and `ANALYTICS_DB_POOL_SIZE=2` |
 
