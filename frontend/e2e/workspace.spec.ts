@@ -369,7 +369,7 @@ test('register, login, new chat, option & free-text clarification, results, relo
 }) => {
   await setupMockApi(page)
 
-  await page.goto('/register')
+  await page.goto('/')
   await page.getByLabel('Email').fill('e2e@example.invalid')
   await page.getByLabel('Password').fill('Playwright-Test-Password-123')
   await page.getByRole('button', { name: 'Create account' }).click()

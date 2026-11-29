@@ -1,30 +1,62 @@
-import { renderToString } from 'react-dom/server'
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { useAuthStore } from '@/features/auth/authStore'
 import { App } from './App'
 
-describe('application routes', () => {
-  it('renders the connectivity controls on the home route', () => {
-    const page = renderToString(
-      <MemoryRouter initialEntries={['/']}>
-        <App />
-      </MemoryRouter>,
-    )
+function renderRoute(path: string) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  )
+}
 
-    expect(page).toContain('<h1')
-    expect(page).toContain('QuerySense AI')
-    expect(page).toContain('role="status"')
-    expect(page).toContain('Check connection')
+describe('application routes', () => {
+  beforeEach(() => useAuthStore.setState({ status: 'guest', session: null }))
+  afterEach(() => {
+    cleanup()
+    useAuthStore.setState(useAuthStore.getInitialState())
+  })
+
+  it('introduces QuerySense before offering registration on the home route', () => {
+    renderRoute('/')
+    const headline = screen.getByRole('heading', {
+      level: 1,
+      name: 'Ask questions about your data in plain English',
+    })
+    const registration = screen.getByRole('region', {
+      name: 'Create an account',
+    })
+    expect(
+      headline.compareDocumentPosition(registration) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      within(registration)
+        .getByRole('link', { name: 'Sign in' })
+        .getAttribute('href'),
+    ).toBe('/login')
+    expect(
+      screen.queryByRole('button', { name: 'Check connection' }),
+    ).toBeNull()
+  })
+
+  it('keeps the connection check on the status route', () => {
+    renderRoute('/status')
+    expect(
+      screen.getByRole('button', { name: 'Check connection' }),
+    ).toBeTruthy()
   })
 
   it('links an unmatched route back to the home page', () => {
-    const page = renderToString(
-      <MemoryRouter initialEntries={['/missing']}>
-        <App />
-      </MemoryRouter>,
-    )
-
-    expect(page).toContain('Page not found')
-    expect(page).toContain('href="/"')
+    renderRoute('/missing')
+    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy()
+    expect(
+      screen
+        .getByRole('link', { name: 'Return to QuerySense AI' })
+        .getAttribute('href'),
+    ).toBe('/')
   })
 })

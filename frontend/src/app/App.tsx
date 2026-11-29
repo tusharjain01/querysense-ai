@@ -30,8 +30,9 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <Routes>
-        <Route path="/" element={<ConnectivityPage />} />
+        <Route path="/status" element={<ConnectivityPage />} />
         <Route element={<AuthSessionRoutes />}>
+          <Route path="/" element={<RegistrationPage />} />
           <Route path="/login" element={<SignInPage />} />
           <Route path="/register" element={<RegistrationPage />} />
           <Route element={<RequireAuth />}>

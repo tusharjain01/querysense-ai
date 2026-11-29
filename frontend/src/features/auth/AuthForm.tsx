@@ -65,17 +65,27 @@ export function AuthForm({
   })
 
   return (
-    <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center px-4 py-10 sm:px-6">
-      <Link
-        to="/"
-        className="mb-5 self-start font-semibold tracking-tight text-primary"
-      >
-        QuerySense AI
-      </Link>
-      <section className="rounded-xl border border-border bg-card p-5 sm:p-8">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {registering ? 'Create an account' : 'Sign in'}
+    <main className="mx-auto flex min-h-svh max-w-2xl flex-col justify-center gap-7 px-5 py-10 sm:px-8">
+      <header className="space-y-3 text-center">
+        <Link to="/" className="font-semibold tracking-tight text-primary">
+          QuerySense AI
+        </Link>
+        <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
+          Ask questions about your data in plain English
         </h1>
+        <p className="mx-auto max-w-lg text-sm leading-relaxed text-pretty text-muted-foreground sm:text-base">
+          Explore synthetic sales, orders, and products. QuerySense AI asks for
+          clarification when needed, then shows the results and the SQL behind
+          them.
+        </p>
+      </header>
+      <section
+        aria-labelledby="auth-heading"
+        className="mx-auto w-full max-w-md rounded-xl border border-border bg-card p-5 sm:p-8"
+      >
+        <h2 id="auth-heading" className="text-2xl font-semibold tracking-tight">
+          {registering ? 'Create an account' : 'Sign in'}
+        </h2>
         {notice && (
           <p role="status" className="mt-3 text-sm">
             {notice}

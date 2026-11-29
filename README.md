@@ -4,6 +4,7 @@ QuerySense is an analytics workspace for asking questions about synthetic e-comm
 
 ## What you can do
 
+- Learn what QuerySense AI does and create an account from the homepage. Returning users can sign in from the same screen.
 - Register, sign in, and explore the workspace with a first-sign-in tour.
 - Run analytics queries, choose clarification options, or answer in free text. Review results, assumptions, and generated SQL, then export eligible results as CSV.
 - Reopen earlier conversations, search query history, and explore approved views and business definitions.
