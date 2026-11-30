@@ -12,6 +12,7 @@ import com.querysense.analytics.intent.QueryIntent;
 import com.querysense.audit.AuditService;
 import com.querysense.common.web.ApiException;
 import com.querysense.common.web.ErrorCode;
+import com.querysense.llm.LlmException;
 import com.querysense.orchestration.QueryOrchestrator;
 import com.querysense.orchestration.QueryOrchestrator.OrchestratedResult;
 import com.querysense.orchestration.QueryOrchestrator.QueryMetrics;
@@ -353,7 +354,10 @@ class ConversationService {
             resolution = continueClarification(lease.pendingClarification(), content);
         } else {
             IntentAnalysis analysis = intentExtraction.extract(content);
-            analysis = FollowUpResolver.resolve(lease.previousIntent(), analysis, intentExtraction);
+            if (!IntentExtractionService.isMonthlyRevenueRequest(content)
+                    && !IntentExtractionService.isYearlyOrderTrendRequest(content)) {
+                analysis = FollowUpResolver.resolve(lease.previousIntent(), analysis, intentExtraction);
+            }
             resolution = clarification.start(content, analysis);
         }
 
@@ -449,14 +453,23 @@ class ConversationService {
 
     private void releaseLeaseWithFailure(UUID conversationId, UUID userId, UUID turnId,
                                          UUID userMessageId, String content, Exception exception) {
+        ErrorCode failureCode = switch (exception) {
+            case ApiException api -> api.code();
+            case LlmException llm -> ErrorCode.fromLlmFailure(llm);
+            default -> ErrorCode.INTERNAL_ERROR;
+        };
         log.atError().addKeyValue("conversationId", conversationId)
                 .addKeyValue("turnId", turnId)
+                .addKeyValue("code", failureCode.name())
                 .addKeyValue("exceptionType", exception.getClass().getSimpleName())
                 .log("conversation.processing.failed");
 
         UUID assistantMessageId = UUID.randomUUID();
         repository.insertMessage(assistantMessageId, conversationId, turnId, "ASSISTANT",
-                "An error occurred while processing your request. Please try again.",
+                switch (failureCode) {
+                    case PROVIDER_RATE_LIMITED, LLM_UNAVAILABLE -> failureCode.message() + " Please try again.";
+                    default -> "An error occurred while processing your request. Please try again.";
+                },
                 "FAILED", null);
 
         UUID queryId = UUID.randomUUID();
@@ -464,8 +477,7 @@ class ConversationService {
                 contentHash(content), "FAILED", null, null, null, null, List.of(), null);
 
         meters.counter("querysense.requests", "outcome", "FAILED").increment();
-        boolean policyViolation = exception instanceof ApiException apiEx
-                && apiEx.code() == ErrorCode.SQL_POLICY_VIOLATION;
+        boolean policyViolation = failureCode == ErrorCode.SQL_POLICY_VIOLATION;
         audit.record(userId,
                 policyViolation ? "QUERY_REJECTED" : "QUERY_FAILED",
                 queryId,

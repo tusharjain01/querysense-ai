@@ -112,7 +112,7 @@ public class ClarificationService {
         } catch (LlmException exception) {
             var issue = switch (exception.reason()) {
                 case INVALID_RESPONSE, REJECTED -> INVALID_ANSWER;
-                case RATE_LIMITED, TIMEOUT, UNAVAILABLE, MISCONFIGURED, CIRCUIT_OPEN -> PROVIDER_UNAVAILABLE;
+                case RATE_LIMITED, TIMEOUT, UNAVAILABLE, MISCONFIGURED, CIRCUIT_OPEN, TRUNCATED_RESPONSE -> PROVIDER_UNAVAILABLE;
             };
             return retry(state, issue == PROVIDER_UNAVAILABLE ? state.rounds() : rounds, issue);
         } catch (ApiException | IllegalArgumentException exception) {

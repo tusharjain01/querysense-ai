@@ -28,6 +28,14 @@ public class IntentExtractionService {
     private static final Pattern GENERIC_ANALYTICS_REQUEST = Pattern.compile(
             "show\\s+analytics[.!?]?", Pattern.CASE_INSENSITIVE);
 
+    private static final Pattern MONTHLY_REVENUE_REQUEST = Pattern.compile(
+            "(?:(?:what\\s+is|show(?:\\s+me)?|give\\s+me)\\s+)?(?:our\\s+|the\\s+)?"
+                    + "total\\s+revenue\\s+(?:for\\s+)?last\\s+month[.!?]?",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern YEARLY_ORDER_TREND_REQUEST = Pattern.compile(
+            "monthly\\s+order\\s+count\\s+trend\\s+this\\s+year[.!?]?", Pattern.CASE_INSENSITIVE);
+
     private final LlmGateway gateway;
     private final SchemaRegistryService registry;
     private final IntentValidator validator;
@@ -51,6 +59,18 @@ public class IntentExtractionService {
             return revalidate(new QueryIntent(null, null, null, List.of(), List.of(),
                     null, null, null, null), List.of());
         }
+        if (isMonthlyRevenueRequest(question)) {
+            var period = IntentTimeResolver.resolve("LAST_MONTH", null, null, null,
+                    registry.businessTimezone(), clock.instant());
+            return revalidate(new QueryIntent(QueryOperation.AGGREGATION, "orders", "REVENUE",
+                    List.of(), List.of(), period, null, null, null), List.of());
+        }
+        if (isYearlyOrderTrendRequest(question)) {
+            var period = IntentTimeResolver.resolve("THIS_YEAR", null, null, null,
+                    registry.businessTimezone(), clock.instant());
+            return revalidate(new QueryIntent(QueryOperation.TREND, "orders", "ORDER_COUNT",
+                    List.of("MONTH"), List.of(), period, null, null, Math.min(12, maxResults)), List.of());
+        }
         var recentOrders = RecentOrderRequest.limit(question);
         if (recentOrders.isPresent()) {
             return revalidate(new QueryIntent(QueryOperation.LIST, "orders", null, List.of(), List.of(),
@@ -67,6 +87,14 @@ public class IntentExtractionService {
             }
             throw exception;
         }
+    }
+
+    public static boolean isMonthlyRevenueRequest(String question) {
+        return MONTHLY_REVENUE_REQUEST.matcher(question.strip()).matches();
+    }
+
+    public static boolean isYearlyOrderTrendRequest(String question) {
+        return YEARLY_ORDER_TREND_REQUEST.matcher(question.strip()).matches();
     }
 
     /** Reuses the extraction validator after an internal, typed intent patch. */

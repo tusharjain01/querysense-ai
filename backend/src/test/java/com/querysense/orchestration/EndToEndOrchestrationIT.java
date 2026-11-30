@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.querysense.analytics.fixture.SyntheticDataGenerator;
 import com.querysense.analytics.fixture.SyntheticDataGenerator.Settings;
 import com.querysense.llm.ForcedFallbackFixture;
+import com.querysense.llm.LlmException;
 import com.querysense.llm.LlmGateway;
 import com.querysense.llm.LlmRequest;
 import com.querysense.llm.LlmResult;
@@ -12,7 +13,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.OffsetDateTime;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -128,7 +134,7 @@ class EndToEndOrchestrationIT {
         @Bean
         @Primary
         Clock dialogueClock() {
-            return Clock.fixed(Instant.parse("2026-01-02T12:00:00Z"), ZoneOffset.UTC);
+            return Clock.fixed(Instant.parse("2025-11-02T12:00:00Z"), ZoneOffset.UTC);
         }
 
         @Bean
@@ -142,6 +148,9 @@ class EndToEndOrchestrationIT {
 
                 @Override
                 public <T> LlmResult<T> generateStructured(LlmRequest request, Class<T> type) {
+                    if ("Check provider truncation".equals(request.userInput())) {
+                        throw new LlmException(LlmException.Reason.TRUNCATED_RESPONSE);
+                    }
                     if (request.template() == LlmRequest.Template.INTENT_EXTRACTION_V1
                             && "Show recent orders".equals(request.userInput())) {
                         var proposal = mapper.createObjectNode().put("supported", true).put("operation", "LIST")
@@ -227,6 +236,29 @@ class EndToEndOrchestrationIT {
     }
 
     @Test
+    void recordsSafeRetryMessageAndReleasesTheTurnWhenProviderOutputIsTruncated() throws Exception {
+        String authorization = "Bearer " + registerAndLogin();
+        var created = mvc.perform(post(CONVERSATIONS).header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Provider failure\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        String conversation = CONVERSATIONS + "/" + field(created, "id");
+
+        mvc.perform(post(conversation + "/messages").header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("content", "Check provider truncation", "expectedVersion", 0))))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("LLM_UNAVAILABLE"));
+        mvc.perform(get(conversation + "/messages").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages[1].responseType").value("FAILED"))
+                .andExpect(jsonPath("$.messages[1].content").value(
+                        "The AI provider is temporarily unavailable. Please try again."));
+        mvc.perform(get(conversation).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"));
+    }
+
+    @Test
     void vagueRecentOrdersWaitForAWindowAndApplyItInPostgres() throws Exception {
         String question = "Show recent orders";
         String authorization = "Bearer " + registerAndLogin();
@@ -253,6 +285,62 @@ class EndToEndOrchestrationIT {
                 .andExpect(jsonPath("$.queryId").isNotEmpty()).andReturn();
         assertThat(field(completed, "sql")).contains("order_date >= :time_start", "order_date < :time_end",
                 "order_date DESC", "order_id DESC", "LIMIT :limit");
+    }
+
+    @Test
+    void runsSuggestedMonthlyOrderTrendWithoutProviderCalls() throws Exception {
+        String authorization = "Bearer " + registerAndLogin();
+        var created = mvc.perform(post(CONVERSATIONS).header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Monthly orders\"}"))
+                .andExpect(status().isCreated()).andReturn();
+
+        var turn = mvc.perform(post(CONVERSATIONS + "/" + field(created, "id") + "/messages")
+                        .header("Authorization", authorization).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"Monthly order count trend this year\",\"expectedVersion\":0}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.assistantMessage.responseType").value("COMPLETED"))
+                .andExpect(jsonPath("$.metrics.llmCalls").value(0))
+                .andExpect(jsonPath("$.result.columns[0].name").value("period"))
+                .andExpect(jsonPath("$.result.columns[1].name").value("order_count")).andReturn();
+        assertThat(field(turn, "sql")).contains("date_trunc('month'", "COUNT(DISTINCT analytics.orders.order_id)",
+                "order_date >= :time_start", "order_date < :time_end", "GROUP BY period ORDER BY period ASC");
+
+        var businessZone = ZoneId.of("Asia/Kolkata");
+        var expected = new TreeMap<YearMonth, Long>();
+        ownerJdbc("analytics", ANALYTICS_OWNER, ANALYTICS_OWNER_PASSWORD).query(
+                "SELECT order_date FROM ecommerce.orders WHERE status = 'COMPLETED'",
+                rs -> {
+                    var localDate = rs.getObject(1, OffsetDateTime.class).atZoneSameInstant(businessZone);
+                    if (localDate.getYear() == 2025) {
+                        expected.merge(YearMonth.from(localDate), 1L, Long::sum);
+                    }
+                });
+        assertThat(expected).isNotEmpty();
+        var rows = json.readTree(turn.getResponse().getContentAsString()).path("result").path("rows");
+        var counts = new ArrayList<Long>();
+        for (var row : rows) {
+            counts.add(row.path(1).asLong());
+        }
+        assertThat(counts).containsExactlyElementsOf(expected.values());
+    }
+
+    @Test
+    void totalsLastMonthsRevenueThroughTheApiWithoutProviderCalls() throws Exception {
+        String authorization = "Bearer " + registerAndLogin();
+        var created = mvc.perform(post(CONVERSATIONS).header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Monthly revenue\"}"))
+                .andExpect(status().isCreated()).andReturn();
+
+        var turn = mvc.perform(post(CONVERSATIONS + "/" + field(created, "id") + "/messages")
+                        .header("Authorization", authorization).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"What is our total revenue last month?\",\"expectedVersion\":0}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.assistantMessage.responseType").value("COMPLETED"))
+                .andExpect(jsonPath("$.metrics.llmCalls").value(0))
+                .andExpect(jsonPath("$.result.columns[0].name").value("revenue"))
+                .andExpect(jsonPath("$.result.rowCount").value(1)).andReturn();
+        assertThat(field(turn, "sql")).contains("SUM(analytics.orders.total_amount)",
+                "order_date >= :time_start", "order_date < :time_end", "status = :req_status_0");
     }
 
     @Test

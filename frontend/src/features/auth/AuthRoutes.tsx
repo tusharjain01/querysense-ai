@@ -94,7 +94,7 @@ export function AccountPage() {
         {loadingProfile && <p role="status">Loading your profile…</p>}
         {user && <p className="break-words">{user.email}</p>}
         {failure && (
-          <p role="alert" className="text-sm text-red-800">
+          <p role="alert" className="text-sm text-destructive">
             {failure}
           </p>
         )}

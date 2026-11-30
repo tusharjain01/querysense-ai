@@ -59,7 +59,7 @@ public class QueryOrchestrator {
         Integer totalTokens = null;
 
         var firstGen = generation.generateWithUsage(intent);
-        if (!intent.recentOrderList()) {
+        if (firstGen.usedModel()) {
             llmCalls++;
         }
         inputTokens = addTokens(inputTokens, firstGen.usage());
@@ -74,7 +74,7 @@ public class QueryOrchestrator {
             result = execution.execute(validated);
         } catch (ApiException exception) {
             String recoverableState = recoverableSqlState(exception);
-            if (recoverableState == null || intent.recentOrderList()) {
+            if (recoverableState == null || !firstGen.usedModel()) {
                 throw exception;
             }
             var repairedGen = generation.repairWithUsage(intent, "SQLState " + recoverableState);

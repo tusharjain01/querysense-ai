@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Search } from 'lucide-react'
+import { Search } from 'kubai-icons-react/line'
 import { useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { workspaceErrorMessage } from '@/features/workspace/workspaceApi'
@@ -104,7 +104,11 @@ export function SchemaExplorerPage() {
             </p>
           </div>
 
-          <div className="flex gap-2" role="tablist" aria-label="Schema views">
+          <div
+            className="flex flex-wrap gap-2"
+            role="tablist"
+            aria-label="Schema views"
+          >
             <Button
               type="button"
               role="tab"

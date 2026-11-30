@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { HelpCircle, Send } from 'lucide-react'
+import { CircleAlert, Send } from 'kubai-icons-react/line'
 import { Button } from '@/components/ui/button'
 import type { ClarificationQuestion } from './workspaceTypes'
 
@@ -26,11 +26,15 @@ export function ClarificationCard({ question, disabled, onAnswer }: Props) {
       className="mt-3 rounded-lg border border-primary/30 bg-secondary/40 p-4"
     >
       <div className="flex items-start gap-2">
-        <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+        <CircleAlert
+          trigger="parent"
+          className="mt-0.5 h-4 w-4 shrink-0 text-primary"
+        />
         <div className="min-w-0 flex-1 space-y-3">
           <div>
-            <p className="text-xs font-medium tracking-wide text-primary uppercase">
-              Clarification · {question.field.replaceAll('_', ' ')}
+            <p className="text-xs font-semibold text-primary">
+              Clarification ·{' '}
+              {question.field.toLowerCase().replaceAll('_', ' ')}
             </p>
             <p className="mt-1 text-sm font-medium text-foreground">
               {question.text}
@@ -51,7 +55,7 @@ export function ClarificationCard({ question, disabled, onAnswer }: Props) {
                   size="sm"
                   disabled={disabled}
                   onClick={() => onAnswer(option.id)}
-                  className="border-primary/40 bg-card hover:bg-primary hover:text-primary-foreground"
+                  className="min-h-11 border-primary/40 sm:min-h-8 bg-card hover:bg-primary hover:text-primary-foreground"
                 >
                   {option.label}
                 </Button>
@@ -59,7 +63,10 @@ export function ClarificationCard({ question, disabled, onAnswer }: Props) {
             </div>
           )}
 
-          <form onSubmit={submitFreeText} className="flex items-center gap-2">
+          <form
+            onSubmit={submitFreeText}
+            className="flex flex-wrap items-center gap-2"
+          >
             <input
               type="text"
               aria-label="Custom clarification answer"
@@ -68,15 +75,15 @@ export function ClarificationCard({ question, disabled, onAnswer }: Props) {
               disabled={disabled}
               maxLength={500}
               onChange={(e) => setFreeText(e.target.value)}
-              className="min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-ring disabled:opacity-60"
+              className="min-h-11 min-w-24 flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-base outline-none sm:text-sm focus:border-primary focus:ring-1 focus:ring-ring disabled:opacity-60"
             />
             <Button
               type="submit"
               size="sm"
               disabled={disabled || !freeText.trim()}
-              className="gap-1.5"
+              className="min-h-11 gap-1.5 sm:min-h-8"
             >
-              <Send className="h-3.5 w-3.5" />
+              <Send trigger="parent" className="h-3.5 w-3.5" />
               Reply
             </Button>
           </form>

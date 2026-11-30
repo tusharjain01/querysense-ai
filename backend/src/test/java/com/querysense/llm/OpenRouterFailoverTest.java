@@ -29,12 +29,14 @@ class OpenRouterFailoverTest {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             try (exchange) {
-                calls.incrementAndGet();
+                int call = calls.incrementAndGet();
                 body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-                byte[] response = """
+                String payload = """
                         {"choices":[{"finish_reason":"stop","message":{"content":"{\\"status\\":\\"OK\\"}"}}],
                          "usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}
-                        """.getBytes(StandardCharsets.UTF_8);
+                        """;
+                byte[] response = (call == 2 ? payload.replace("\"stop\"", "\"length\"") : payload)
+                        .getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, response.length);
                 exchange.getResponseBody().write(response);
             }
@@ -45,7 +47,8 @@ class OpenRouterFailoverTest {
         var primary = mock(LlmProvider.class);
         when(primary.name()).thenReturn("gemini");
         when(primary.complete(any(), anyString(), anyString(), anyBoolean()))
-                .thenThrow(new LlmException(RATE_LIMITED), new LlmException(INVALID_RESPONSE));
+                .thenThrow(new LlmException(RATE_LIMITED), new LlmException(INVALID_RESPONSE),
+                        new LlmException(TRUNCATED_RESPONSE));
         try (var validator = Validation.buildDefaultValidatorFactory();
              var openrouter = new OpenRouterLlmProvider(mapper, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
                      "synthetic-key", "synthetic-model", settings.timeout(), 128)) {
@@ -69,6 +72,11 @@ class OpenRouterFailoverTest {
             assertThatExceptionOfType(LlmException.class).isThrownBy(() -> gateway.generateStructured(request, Check.class))
                     .satisfies(error -> assertThat(error.reason()).isEqualTo(INVALID_RESPONSE));
             assertThat(calls.get()).isEqualTo(1);
+
+            assertThatExceptionOfType(LlmException.class).isThrownBy(() -> gateway.generateStructured(request, Check.class))
+                    .satisfies(error -> assertThat(error.reason()).isEqualTo(TRUNCATED_RESPONSE));
+            assertThat(calls.get()).isEqualTo(2);
+            verify(primary, times(3)).complete(any(), anyString(), anyString(), anyBoolean());
         } finally {
             server.stop(0);
         }

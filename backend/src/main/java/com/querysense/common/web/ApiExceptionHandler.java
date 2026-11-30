@@ -40,11 +40,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(LlmException.class)
     ResponseEntity<Object> handleLlm(LlmException exception, WebRequest request) {
-        ErrorCode code = switch (exception.reason()) {
-            case RATE_LIMITED -> ErrorCode.PROVIDER_RATE_LIMITED;
-            case TIMEOUT, UNAVAILABLE, CIRCUIT_OPEN, MISCONFIGURED -> ErrorCode.LLM_UNAVAILABLE;
-            case INVALID_RESPONSE, REJECTED -> ErrorCode.INVALID_INTENT;
-        };
+        ErrorCode code = ErrorCode.fromLlmFailure(exception);
         return respond(exception, code.status(), code, HttpHeaders.EMPTY, List.of(), request);
     }
 

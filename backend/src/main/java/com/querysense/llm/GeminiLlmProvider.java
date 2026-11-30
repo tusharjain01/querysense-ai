@@ -44,6 +44,8 @@ final class GeminiLlmProvider implements LlmProvider {
             var response = chat.call(new Prompt(
                     java.util.List.of(new SystemMessage(instructions), new UserMessage(userInput)), options.build()));
             return new LlmResult<>(completedText(response), name(), model, usage(response));
+        } catch (LlmException exception) {
+            throw exception;
         } catch (RuntimeException exception) {
             throw new LlmException(classify(exception));
         }
@@ -52,6 +54,9 @@ final class GeminiLlmProvider implements LlmProvider {
     private static String completedText(ChatResponse response) {
         for (var generation : response.getResults()) {
             String finish = generation.getMetadata().getFinishReason();
+            if ("MAX_TOKENS".equals(finish)) {
+                throw new LlmException(TRUNCATED_RESPONSE);
+            }
             if ((finish != null && !finish.equals("STOP")) || generation.getOutput().hasToolCalls()) {
                 return null;
             }

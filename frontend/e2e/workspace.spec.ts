@@ -474,3 +474,92 @@ test('recovers from transient provider error on retry', async ({ page }) => {
       .getByText(/What kind of analytics result do you want/i),
   ).toBeVisible()
 })
+
+test.describe('phone viewport', () => {
+  test.use({
+    viewport: { width: 375, height: 640 },
+    isMobile: true,
+    hasTouch: true,
+  })
+
+  test('uses the analytics workspace and navigation at a 375px phone width', async ({
+    page,
+  }) => {
+    await setupMockApi(page)
+    const expectNoPageOverflow = () =>
+      expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              document.documentElement.scrollWidth -
+              document.documentElement.clientWidth,
+          ),
+        )
+        .toBe(0)
+
+    await page.goto('/')
+    await expectNoPageOverflow()
+    await page.getByLabel('Email').fill('phone@example.invalid')
+    await page.getByLabel('Password').fill('Playwright-Test-Password-123')
+    await page.getByRole('button', { name: 'Create account' }).click()
+    await expect(
+      page.getByText('Account created. Sign in to continue.'),
+    ).toBeVisible()
+    await page.getByLabel('Email').fill('phone@example.invalid')
+    await page.getByLabel('Password').fill('Playwright-Test-Password-123')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByRole('button', { name: 'Skip tour' }).click()
+
+    const menu = page.getByRole('button', { name: 'Open navigation menu' })
+    const drawer = page.getByRole('dialog', { name: 'Workspace navigation' })
+    await menu.tap()
+    await expect(drawer).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeHidden()
+    await expect(menu).toBeFocused()
+    await menu.tap()
+    await drawer.getByRole('button', { name: 'New conversation' }).tap()
+    await expect(drawer).toBeHidden()
+    const composer = page.getByRole('textbox', {
+      name: 'Ask an analytics question',
+    })
+    await composer.fill('Show analytics')
+    await page.getByRole('button', { name: 'Send message' }).tap()
+    await page.getByRole('button', { name: 'List', exact: true }).tap()
+    const followUp = page.getByRole('region', {
+      name: 'Clarification required',
+    })
+    await expect(
+      followUp.getByText('Which analytics records should I use?'),
+    ).toBeVisible()
+    await page
+      .getByRole('textbox', { name: 'Custom clarification answer' })
+      .fill('orders please')
+    await page.getByRole('button', { name: 'Reply' }).tap()
+    await expect(page.getByRole('tab', { name: 'Table' })).toBeVisible()
+    await expect(composer).toBeInViewport()
+    await expectNoPageOverflow()
+
+    await menu.tap()
+    await drawer.getByRole('link', { name: 'History' }).tap()
+    await expect(
+      page.getByRole('heading', { name: 'Query History' }),
+    ).toBeVisible()
+    await expect(
+      page
+        .getByRole('region', { name: 'Query history results' })
+        .getByText('18 ms', { exact: true }),
+    ).toBeVisible()
+    await expectNoPageOverflow()
+
+    await page.getByRole('link', { name: 'Schema', exact: true }).tap()
+    await expect(page.getByText('analytics.orders')).toBeVisible()
+    await expectNoPageOverflow()
+
+    await page.getByRole('link', { name: 'Settings', exact: true }).tap()
+    await expect(
+      page.getByRole('heading', { name: 'Preferences & Settings' }),
+    ).toBeVisible()
+    await expectNoPageOverflow()
+  })
+})

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Download, Search, X } from 'lucide-react'
+import { Download, Search, X } from 'kubai-icons-react/line'
 import { Button } from '@/components/ui/button'
 import { workspaceErrorMessage } from '@/features/workspace/workspaceApi'
 import { useWorkspaceStore } from '@/features/workspace/workspaceStore'
@@ -245,10 +245,10 @@ export function QueryHistoryPage() {
           </div>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
           <section
             aria-label="Query history results"
-            className="rounded-lg border border-border bg-card"
+            className="min-w-0 rounded-lg border border-border bg-card"
           >
             {historyQuery.isLoading ? (
               <div className="p-6 text-sm text-muted-foreground">
@@ -286,6 +286,7 @@ export function QueryHistoryPage() {
                         >
                           <td className="px-4 py-3">
                             <button
+                              data-kubai-trigger=""
                               type="button"
                               onClick={() => setSelectedQueryId(item.id)}
                               className="text-left font-medium text-foreground hover:underline"
@@ -380,7 +381,7 @@ export function QueryHistoryPage() {
                     aria-label="Close query detail"
                     onClick={() => setSelectedQueryId(null)}
                   >
-                    <X className="h-4 w-4" />
+                    <X trigger="parent" className="h-4 w-4" />
                   </Button>
                 </div>
 
@@ -458,7 +459,10 @@ export function QueryHistoryPage() {
                           void handleExportCsv(detailQuery.data.id)
                         }
                       >
-                        <Download className="mr-1.5 h-3.5 w-3.5" />
+                        <Download
+                          trigger="parent"
+                          className="mr-1.5 h-3.5 w-3.5"
+                        />
                         Export CSV
                       </Button>
                     </div>

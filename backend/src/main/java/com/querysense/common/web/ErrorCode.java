@@ -1,5 +1,6 @@
 package com.querysense.common.web;
 
+import com.querysense.llm.LlmException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 
@@ -42,6 +43,14 @@ public enum ErrorCode {
 
     public String message() {
         return message;
+    }
+
+    public static ErrorCode fromLlmFailure(LlmException exception) {
+        return switch (exception.reason()) {
+            case RATE_LIMITED -> PROVIDER_RATE_LIMITED;
+            case TIMEOUT, UNAVAILABLE, CIRCUIT_OPEN, MISCONFIGURED, TRUNCATED_RESPONSE -> LLM_UNAVAILABLE;
+            case INVALID_RESPONSE, REJECTED -> INVALID_INTENT;
+        };
     }
 
     static ErrorCode fromStatus(HttpStatusCode status) {

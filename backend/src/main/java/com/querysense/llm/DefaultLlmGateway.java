@@ -136,7 +136,8 @@ final class DefaultLlmGateway implements LlmGateway {
 
     private static boolean canFailOver(LlmException failure) {
         return failure.retryable() || failure.reason() == CIRCUIT_OPEN
-                || failure.reason() == LlmException.Reason.RATE_LIMITED;
+                || failure.reason() == LlmException.Reason.RATE_LIMITED
+                || failure.reason() == LlmException.Reason.TRUNCATED_RESPONSE;
     }
 
     private LlmResult<String> primary(LlmRequest request, String instructions, boolean structured, long deadline) {

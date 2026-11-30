@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { Link, useNavigate } from 'react-router'
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { authErrorMessage, login, registerAccount } from './authClient'
+
+const QueryPreview = lazy(() => import('./QueryPreview'))
 
 const email = z
   .string()
@@ -29,7 +31,7 @@ const registrationSchema = z.object({
 type FormValues = z.input<typeof loginSchema>
 
 const inputClass =
-  'w-full rounded-md border border-border bg-background px-3 py-2 text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-invalid:border-red-700'
+  'min-h-11 w-full rounded-md border border-border bg-background px-3 py-2 text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-invalid:border-destructive'
 
 export function AuthForm({
   mode,
@@ -65,23 +67,29 @@ export function AuthForm({
   })
 
   return (
-    <main className="mx-auto flex min-h-svh max-w-2xl flex-col justify-center gap-7 px-5 py-10 sm:px-8">
-      <header className="space-y-3 text-center">
-        <Link to="/" className="font-semibold tracking-tight text-primary">
+    <main className="auth-layout mx-auto grid min-h-svh max-w-6xl items-start">
+      <header className="min-w-0 space-y-5">
+        <Link
+          to="/"
+          className="inline-flex min-h-11 items-center font-semibold tracking-tight text-primary"
+        >
           QuerySense AI
         </Link>
-        <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
+        <h1 className="auth-title max-w-2xl font-semibold tracking-tight text-balance">
           Ask questions about your data in plain English
         </h1>
-        <p className="mx-auto max-w-lg text-sm leading-relaxed text-pretty text-muted-foreground sm:text-base">
+        <p className="max-w-md leading-relaxed text-pretty text-muted-foreground">
           Explore synthetic sales, orders, and products. QuerySense AI asks for
           clarification when needed, then shows the results and the SQL behind
           them.
         </p>
+        <Suspense fallback={null}>
+          <QueryPreview />
+        </Suspense>
       </header>
       <section
         aria-labelledby="auth-heading"
-        className="mx-auto w-full max-w-md rounded-xl border border-border bg-card p-5 sm:p-8"
+        className="w-full min-w-0 border border-border bg-card p-5 sm:p-8"
       >
         <h2 id="auth-heading" className="text-2xl font-semibold tracking-tight">
           {registering ? 'Create an account' : 'Sign in'}
@@ -106,7 +114,7 @@ export function AuthForm({
               {...register('email')}
             />
             {errors.email && (
-              <p id="email-error" className="text-sm text-red-800">
+              <p id="email-error" className="text-sm text-destructive">
                 {errors.email.message}
               </p>
             )}
@@ -128,17 +136,21 @@ export function AuthForm({
               {...register('password')}
             />
             {errors.password && (
-              <p id="password-error" className="text-sm text-red-800">
+              <p id="password-error" className="text-sm text-destructive">
                 {errors.password.message}
               </p>
             )}
           </div>
           {failure && (
-            <p role="alert" className="text-sm text-red-800">
+            <p role="alert" className="text-sm text-destructive">
               {failure}
             </p>
           )}
-          <Button type="submit" className="w-full" disabled={isSubmitting}>
+          <Button
+            type="submit"
+            className="min-h-11 w-full"
+            disabled={isSubmitting}
+          >
             {isSubmitting
               ? registering
                 ? 'Creating account…'

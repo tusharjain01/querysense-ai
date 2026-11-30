@@ -93,10 +93,33 @@ describe('ChatPane', () => {
     expect(onSubmit).toHaveBeenCalledWith('Show analytics')
 
     const textarea = screen.getByLabelText('Ask an analytics question')
+    await user.type(textarea, '   {Enter}')
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    await user.clear(textarea)
     await user.type(textarea, 'Line 1{Shift>}{Enter}{/Shift}Line 2')
     expect(onSubmit).toHaveBeenCalledTimes(1)
     await user.keyboard('{Enter}')
     expect(onSubmit).toHaveBeenCalledWith('Line 1\nLine 2')
+  })
+
+  it('shows the submitted text while the server is processing the first turn', () => {
+    render(
+      <ChatPane
+        hasConversation={true}
+        messages={[]}
+        outcomesByTurn={{}}
+        loadingMessages={false}
+        sending={true}
+        pendingContent="What is our total revenue last month?"
+        error={null}
+        onSubmitMessage={vi.fn()}
+        onDismissError={vi.fn()}
+      />,
+    )
+    expect(
+      screen.getByRole('article', { name: 'Pending user message' }).textContent,
+    ).toBe('What is our total revenue last month?')
+    expect(screen.queryByRole('region', { name: 'Welcome screen' })).toBeNull()
   })
 
   it('renders user/assistant text safely without HTML injection and shows unsupported/error states', () => {

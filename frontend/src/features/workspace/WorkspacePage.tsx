@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import { Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
+import {
+  Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Sun,
+} from 'kubai-icons-react/line'
+import { Dialog } from 'radix-ui'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { logout } from '@/features/auth/authClient'
@@ -22,6 +29,13 @@ import {
 import { useWorkspaceStore } from './workspaceStore'
 import type { Conversation } from './workspaceTypes'
 
+const WORKSPACE_LINKS = [
+  { to: '/history', label: 'History' },
+  { to: '/schema', label: 'Schema' },
+  { to: '/settings', label: 'Settings' },
+  { to: '/account', label: 'Account' },
+]
+
 export function WorkspacePage() {
   const queryClient = useQueryClient()
   const session = useAuthStore((s) => s.session)
@@ -39,6 +53,20 @@ export function WorkspacePage() {
     resetWorkspace,
   } = useWorkspaceStore()
 
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 48rem)')
+    const closeOnDesktop = () => {
+      if (desktop.matches) setMobileDrawerOpen(false)
+    }
+    closeOnDesktop()
+    desktop.addEventListener('change', closeOnDesktop)
+    return () => desktop.removeEventListener('change', closeOnDesktop)
+  }, [setMobileDrawerOpen])
+
+  const [pendingMessage, setPendingMessage] = useState<{
+    conversationId: string | null
+    content: string
+  } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const inFlightRef = useRef(false)
 
@@ -128,10 +156,14 @@ export function WorkspacePage() {
   const sendMutation = useMutation({
     mutationFn: async (content: string) => {
       let target = activeConversationQuery.data
+      if (!target && activeConversationId) {
+        target = await getConversation(activeConversationId)
+      }
       if (!target) {
         const title = content.slice(0, 60).trim() || 'New conversation'
         target = await createConversation(title)
         queryClient.setQueryData(['conversation', target.id], target)
+        setPendingMessage({ conversationId: target.id, content })
         setActiveConversationId(target.id)
       }
       return sendMessage({
@@ -163,14 +195,20 @@ export function WorkspacePage() {
     },
     onSettled: () => {
       inFlightRef.current = false
+      setPendingMessage(null)
     },
   })
 
   function handleSendMessage(content: string) {
-    if (inFlightRef.current || sendMutation.isPending) return
+    const trimmed = content.trim()
+    if (!trimmed || inFlightRef.current || sendMutation.isPending) return
     inFlightRef.current = true
+    setPendingMessage({
+      conversationId: activeConversationId,
+      content: trimmed,
+    })
     setError(null)
-    sendMutation.mutate(content)
+    sendMutation.mutate(trimmed)
   }
 
   async function handleSignOut() {
@@ -185,41 +223,13 @@ export function WorkspacePage() {
     null
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background text-foreground">
-      {session && (
-        <FirstSignInTour key={session.user.id} userId={session.user.id} />
-      )}
-      {sidebarOpen && (
-        <div className="hidden md:flex">
-          <ConversationSidebar
-            conversations={conversations}
-            activeId={activeConversationId}
-            loading={conversationsQuery.isLoading}
-            userEmail={session?.user.email}
-            onSelect={(id) => {
-              setError(null)
-              setActiveConversationId(id)
-            }}
-            onCreate={() => createMutation.mutate('New conversation')}
-            onRename={async (id, title, version) => {
-              await renameMutation.mutateAsync({ id, title, version })
-            }}
-            onDelete={async (id) => {
-              await deleteMutation.mutateAsync(id)
-            }}
-            onSignOut={() => void handleSignOut()}
-          />
-        </div>
-      )}
-
-      {mobileDrawerOpen && (
-        <div className="fixed inset-0 z-40 flex md:hidden">
-          <div
-            className="fixed inset-0 bg-black/50"
-            aria-hidden="true"
-            onClick={() => setMobileDrawerOpen(false)}
-          />
-          <div className="relative z-50 flex h-full">
+    <Dialog.Root open={mobileDrawerOpen} onOpenChange={setMobileDrawerOpen}>
+      <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+        {session && (
+          <FirstSignInTour key={session.user.id} userId={session.user.id} />
+        )}
+        {sidebarOpen && (
+          <div className="hidden w-72 shrink-0 md:flex">
             <ConversationSidebar
               conversations={conversations}
               activeId={activeConversationId}
@@ -237,108 +247,157 @@ export function WorkspacePage() {
                 await deleteMutation.mutateAsync(id)
               }}
               onSignOut={() => void handleSignOut()}
-              onCloseMobile={() => setMobileDrawerOpen(false)}
             />
           </div>
-        </div>
-      )}
+        )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between gap-2 border-b border-border bg-card px-4 py-2.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Open navigation menu"
-              onClick={() => setMobileDrawerOpen(true)}
-              className="md:hidden"
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50 md:hidden" />
+          <Dialog.Content
+            aria-describedby={undefined}
+            className="fixed inset-y-0 left-0 z-50 flex h-dvh w-[min(19rem,calc(100%-2rem))] flex-col bg-card shadow-xl md:hidden"
+          >
+            <Dialog.Title className="sr-only">
+              Workspace navigation
+            </Dialog.Title>
+            <nav
+              aria-label="Workspace pages"
+              className="grid shrink-0 grid-cols-2 gap-1 border-b border-border p-2"
             >
-              <Menu className="h-4 w-4" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-              onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="hidden md:inline-flex"
-            >
-              {sidebarOpen ? (
-                <PanelLeftClose className="h-4 w-4" />
-              ) : (
-                <PanelLeftOpen className="h-4 w-4" />
-              )}
-            </Button>
-            <div className="min-w-0">
-              <h2 className="truncate text-sm font-semibold">
-                {activeConversation?.title ?? 'Analytics Workspace'}
-              </h2>
-              {activeConversation && (
-                <p className="text-[11px] text-muted-foreground">
-                  Status: {activeConversation.status} · v
-                  {activeConversation.version}
-                </p>
-              )}
+              {WORKSPACE_LINKS.map(({ to, label }) => (
+                <Dialog.Close key={to} asChild>
+                  <Link
+                    data-kubai-trigger=""
+                    to={to}
+                    className="flex min-h-11 items-center rounded-md px-2 text-sm hover:bg-muted"
+                  >
+                    {label}
+                  </Link>
+                </Dialog.Close>
+              ))}
+            </nav>
+            <ConversationSidebar
+              conversations={conversations}
+              activeId={activeConversationId}
+              loading={conversationsQuery.isLoading}
+              userEmail={session?.user.email}
+              onSelect={(id) => {
+                setError(null)
+                setActiveConversationId(id)
+                setMobileDrawerOpen(false)
+              }}
+              onCreate={() => {
+                createMutation.mutate('New conversation')
+                setMobileDrawerOpen(false)
+              }}
+              onRename={async (id, title, version) => {
+                await renameMutation.mutateAsync({ id, title, version })
+              }}
+              onDelete={async (id) => {
+                await deleteMutation.mutateAsync(id)
+              }}
+              onSignOut={() => void handleSignOut()}
+              onCloseMobile={() => setMobileDrawerOpen(false)}
+            />
+          </Dialog.Content>
+        </Dialog.Portal>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex items-center justify-between gap-2 border-b border-border bg-card px-2 py-2 sm:px-4">
+            <div className="flex min-w-0 items-center gap-2">
+              <Dialog.Trigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Open navigation menu"
+                  className="size-11 shrink-0 md:hidden"
+                >
+                  <Menu trigger="parent" className="h-4 w-4" />
+                </Button>
+              </Dialog.Trigger>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+                onClick={() => setSidebarOpen(!sidebarOpen)}
+                className="hidden md:inline-flex"
+              >
+                {sidebarOpen ? (
+                  <PanelLeftClose trigger="parent" className="h-4 w-4" />
+                ) : (
+                  <PanelLeftOpen trigger="parent" className="h-4 w-4" />
+                )}
+              </Button>
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-semibold">
+                  {activeConversation?.title ?? 'Analytics Workspace'}
+                </h2>
+                {activeConversation && (
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    Status: {activeConversation.status} · v
+                    {activeConversation.version}
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
 
-          <div className="flex items-center gap-1">
-            <Link
-              to="/history"
-              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              History
-            </Link>
-            <Link
-              to="/schema"
-              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              Schema
-            </Link>
-            <Link
-              to="/settings"
-              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              Settings
-            </Link>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={
-                theme === 'light'
-                  ? 'Switch to dark theme'
-                  : 'Switch to light theme'
-              }
-              onClick={toggleTheme}
-            >
-              {theme === 'light' ? (
-                <Moon className="h-4 w-4" />
-              ) : (
-                <Sun className="h-4 w-4" />
-              )}
-            </Button>
-            <Link
-              to="/account"
-              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              Account
-            </Link>
-          </div>
-        </header>
+            <div className="flex shrink-0 items-center gap-1">
+              <nav
+                aria-label="Workspace pages"
+                className="hidden items-center gap-1 md:flex"
+              >
+                {WORKSPACE_LINKS.map(({ to, label }) => (
+                  <Link
+                    data-kubai-trigger=""
+                    key={to}
+                    to={to}
+                    className="rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    {label}
+                  </Link>
+                ))}
+              </nav>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={
+                  theme === 'light'
+                    ? 'Switch to dark theme'
+                    : 'Switch to light theme'
+                }
+                className="size-11 md:size-9"
+                onClick={toggleTheme}
+              >
+                {theme === 'light' ? (
+                  <Moon trigger="parent" className="h-4 w-4" />
+                ) : (
+                  <Sun trigger="parent" className="h-4 w-4" />
+                )}
+              </Button>
+            </div>
+          </header>
 
-        <ChatPane
-          hasConversation={Boolean(activeConversationId)}
-          messages={messagesQuery.data?.messages ?? []}
-          outcomesByTurn={turnOutcomes}
-          loadingMessages={messagesQuery.isLoading}
-          sending={sendMutation.isPending}
-          error={error}
-          onSubmitMessage={handleSendMessage}
-          onDismissError={() => setError(null)}
-        />
+          <ChatPane
+            hasConversation={Boolean(activeConversationId)}
+            messages={messagesQuery.data?.messages ?? []}
+            outcomesByTurn={turnOutcomes}
+            loadingMessages={messagesQuery.isLoading}
+            sending={sendMutation.isPending}
+            pendingContent={
+              pendingMessage &&
+              pendingMessage.conversationId === activeConversationId
+                ? pendingMessage.content
+                : undefined
+            }
+            error={error}
+            onSubmitMessage={handleSendMessage}
+            onDismissError={() => setError(null)}
+          />
+        </div>
       </div>
-    </div>
+    </Dialog.Root>
   )
 }

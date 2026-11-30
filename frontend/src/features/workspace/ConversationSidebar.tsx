@@ -6,9 +6,9 @@ import {
   Pencil,
   Plus,
   Search,
-  Trash2,
+  Trash,
   X,
-} from 'lucide-react'
+} from 'kubai-icons-react/line'
 import { Button } from '@/components/ui/button'
 import type { Conversation } from './workspaceTypes'
 
@@ -55,7 +55,7 @@ export function ConversationSidebar({
   return (
     <aside
       aria-label="Conversation history"
-      className="flex h-full w-72 flex-col border-r border-border bg-card text-card-foreground"
+      className="flex min-h-0 w-full flex-1 flex-col border-r border-border bg-card text-card-foreground"
     >
       <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex items-center gap-2">
@@ -71,9 +71,9 @@ export function ConversationSidebar({
             size="icon"
             aria-label="Close navigation menu"
             onClick={onCloseMobile}
-            className="md:hidden"
+            className="size-11 shrink-0 md:hidden"
           >
-            <X className="h-4 w-4" />
+            <X trigger="parent" className="h-4 w-4" />
           </Button>
         )}
       </div>
@@ -84,11 +84,14 @@ export function ConversationSidebar({
           className="w-full justify-start gap-2"
           onClick={onCreate}
         >
-          <Plus className="h-4 w-4" />
+          <Plus trigger="parent" className="h-4 w-4" />
           New conversation
         </Button>
         <div className="relative">
-          <Search className="pointer-events-none absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
+          <Search
+            trigger="parent"
+            className="pointer-events-none absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground"
+          />
           <input
             type="search"
             aria-label="Search conversations"
@@ -100,7 +103,7 @@ export function ConversationSidebar({
         </div>
       </div>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-2 py-1">
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 py-1">
         {loading && (
           <p className="px-2 py-4 text-xs text-muted-foreground" role="status">
             Loading conversations…
@@ -145,50 +148,67 @@ export function ConversationSidebar({
                     className="min-w-0 flex-1 rounded border border-primary bg-background px-1.5 py-0.5 text-xs outline-none"
                   />
                   <button
+                    data-kubai-trigger=""
                     type="submit"
                     aria-label="Save title"
                     className="rounded p-1 hover:bg-background"
                   >
-                    <Check className="h-3.5 w-3.5 text-primary" />
+                    <Check
+                      trigger="parent"
+                      className="h-3.5 w-3.5 text-primary"
+                    />
                   </button>
                   <button
+                    data-kubai-trigger=""
                     type="button"
                     aria-label="Cancel rename"
                     onClick={() => setEditingId(null)}
                     className="rounded p-1 hover:bg-background"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X trigger="parent" className="h-3.5 w-3.5" />
                   </button>
                 </form>
               ) : (
                 <>
                   <button
+                    data-kubai-trigger=""
                     type="button"
                     onClick={() => onSelect(conv.id)}
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   >
-                    <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <MessageSquare
+                      trigger="parent"
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                    />
                     <span className="truncate">{conv.title}</span>
                   </button>
                   <button
+                    data-kubai-trigger=""
                     type="button"
                     aria-label={`Rename ${conv.title}`}
                     onClick={() => {
                       setEditingId(conv.id)
                       setDraftTitle(conv.title)
                     }}
-                    className="rounded p-1 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 hover:bg-background"
+                    className="rounded p-2 transition-opacity hover:bg-background pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus:opacity-100"
                   >
-                    <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                    <Pencil
+                      trigger="parent"
+                      className="h-3.5 w-3.5 text-muted-foreground"
+                    />
                   </button>
                   <button
+                    data-kubai-trigger=""
                     type="button"
                     aria-label={`Delete ${conv.title}`}
                     onClick={() => void onDelete(conv.id)}
                     disabled={conv.status === 'ANALYZING'}
-                    className="rounded p-1 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 hover:bg-background disabled:opacity-40"
+                    className="rounded p-2 transition-opacity hover:bg-background pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus:opacity-100 disabled:opacity-40"
                   >
-                    <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                    <Trash
+                      trigger="parent"
+                      className="h-3.5 w-3.5 text-destructive"
+                    />
                   </button>
                 </>
               )}
@@ -197,7 +217,7 @@ export function ConversationSidebar({
         })}
       </nav>
 
-      <div className="border-t border-border p-3">
+      <div className="shrink-0 border-t border-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="flex items-center justify-between gap-2">
           <span className="truncate text-xs text-muted-foreground">
             {userEmail ?? 'Signed in'}
@@ -210,7 +230,7 @@ export function ConversationSidebar({
             onClick={onSignOut}
             className="gap-1.5 text-xs"
           >
-            <LogOut className="h-3.5 w-3.5" />
+            <LogOut trigger="parent" className="h-3.5 w-3.5" />
             Sign out
           </Button>
         </div>

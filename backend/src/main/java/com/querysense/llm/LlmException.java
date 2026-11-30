@@ -7,6 +7,7 @@ public final class LlmException extends RuntimeException {
         UNAVAILABLE("The model provider is temporarily unavailable."),
         MISCONFIGURED("The model provider configuration was rejected."),
         REJECTED("The model provider rejected the request."),
+        TRUNCATED_RESPONSE("The model response exceeded its output budget."),
         INVALID_RESPONSE("The model response did not match the expected format."),
         CIRCUIT_OPEN("The model provider is temporarily paused.");
 

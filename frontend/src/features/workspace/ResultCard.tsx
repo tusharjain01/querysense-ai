@@ -10,14 +10,14 @@ import {
 } from '@tanstack/react-table'
 import {
   ArrowUpDown,
-  BarChart3,
+  ChartBar,
   Check,
-  Code2,
+  Code,
   Copy,
   Download,
   Info,
   Table as TableIcon,
-} from 'lucide-react'
+} from 'kubai-icons-react/line'
 import { Button } from '@/components/ui/button'
 import { downloadQueryCsv, workspaceErrorMessage } from './workspaceApi'
 import type {
@@ -76,20 +76,20 @@ const SQL_KEYWORDS = new Set([
 function SqlCodeBlock({ sql }: { sql: string }) {
   const tokens = sql.split(/(\s+|[,()])/)
   return (
-    <pre className="overflow-x-auto rounded-md bg-slate-950 p-3 text-xs leading-relaxed text-slate-100">
+    <pre className="overflow-x-auto rounded-md bg-[#211f1c] p-3 text-xs leading-relaxed text-stone-100">
       <code>
         {tokens.map((token, idx) => {
           const upper = token.toUpperCase()
           if (SQL_KEYWORDS.has(upper)) {
             return (
-              <span key={idx} className="font-semibold text-indigo-400">
+              <span key={idx} className="font-semibold text-[#e69a7c]">
                 {token}
               </span>
             )
           }
           if (token.startsWith(':')) {
             return (
-              <span key={idx} className="font-medium text-emerald-400">
+              <span key={idx} className="font-medium text-stone-300">
                 {token}
               </span>
             )
@@ -203,13 +203,13 @@ export function ResultCard({
   return (
     <section
       aria-label="Query results"
-      className="mt-3 rounded-lg border border-border bg-card text-card-foreground shadow-xs"
+      className="mt-3 min-w-0 rounded-lg border border-border bg-card text-card-foreground shadow-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div
           role="tablist"
           aria-label="Result views"
-          className="flex items-center gap-1"
+          className="flex flex-wrap items-center gap-1"
         >
           <Button
             type="button"
@@ -220,7 +220,7 @@ export function ResultCard({
             onClick={() => setTab('table')}
             className="gap-1.5 text-xs"
           >
-            <TableIcon className="h-3.5 w-3.5" />
+            <TableIcon trigger="parent" className="h-3.5 w-3.5" />
             Table ({result.rowCount})
           </Button>
           {suggestedChart && chartData.length > 0 && (
@@ -233,7 +233,7 @@ export function ResultCard({
               onClick={() => setTab('chart')}
               className="gap-1.5 text-xs"
             >
-              <BarChart3 className="h-3.5 w-3.5" />
+              <ChartBar trigger="parent" className="h-3.5 w-3.5" />
               Chart
             </Button>
           )}
@@ -246,7 +246,7 @@ export function ResultCard({
             onClick={() => setTab('sql')}
             className="gap-1.5 text-xs"
           >
-            <Code2 className="h-3.5 w-3.5" />
+            <Code trigger="parent" className="h-3.5 w-3.5" />
             SQL
           </Button>
         </div>
@@ -259,7 +259,7 @@ export function ResultCard({
           onClick={() => void handleExport()}
           className="gap-1.5 text-xs"
         >
-          <Download className="h-3.5 w-3.5" />
+          <Download trigger="parent" className="h-3.5 w-3.5" />
           {exporting ? 'Exporting…' : 'Export CSV'}
         </Button>
       </div>
@@ -290,6 +290,7 @@ export function ResultCard({
                               className="border-b border-border px-3 py-2 font-semibold text-foreground"
                             >
                               <button
+                                data-kubai-trigger=""
                                 type="button"
                                 onClick={header.column.getToggleSortingHandler()}
                                 className="inline-flex items-center gap-1 hover:text-primary"
@@ -298,7 +299,10 @@ export function ResultCard({
                                   header.column.columnDef.header,
                                   header.getContext(),
                                 )}
-                                <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                                <ArrowUpDown
+                                  trigger="parent"
+                                  className="h-3 w-3 text-muted-foreground"
+                                />
                               </button>
                             </th>
                           ))}
@@ -329,7 +333,7 @@ export function ResultCard({
                 </div>
 
                 {table.getPageCount() > 1 && (
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                     <span>
                       Page {table.getState().pagination.pageIndex + 1} of{' '}
                       {table.getPageCount()}
@@ -359,7 +363,7 @@ export function ResultCard({
               </>
             )}
             {result.truncated && (
-              <p className="text-xs text-amber-600 dark:text-amber-400">
+              <p className="text-xs text-muted-foreground">
                 Results were truncated to the configured row cap.
               </p>
             )}
@@ -374,7 +378,7 @@ export function ResultCard({
 
         {tab === 'sql' && (
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 Validated read-only PostgreSQL query
               </span>
@@ -387,12 +391,15 @@ export function ResultCard({
               >
                 {copied ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-500" />
+                    <Check
+                      trigger="parent"
+                      className="h-3.5 w-3.5 text-primary"
+                    />
                     Copied
                   </>
                 ) : (
                   <>
-                    <Copy className="h-3.5 w-3.5" />
+                    <Copy trigger="parent" className="h-3.5 w-3.5" />
                     Copy SQL
                   </>
                 )}
@@ -407,7 +414,10 @@ export function ResultCard({
         <div className="space-y-1.5 border-t border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
           {assumptions.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <Info className="h-3.5 w-3.5 shrink-0 text-primary" />
+              <Info
+                trigger="parent"
+                className="h-3.5 w-3.5 shrink-0 text-primary"
+              />
               <span>Assumptions:</span>
               {assumptions.map((item, idx) => (
                 <span

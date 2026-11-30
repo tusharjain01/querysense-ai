@@ -108,3 +108,8 @@ A dedicated Neon branch can host both QuerySense databases. Use the direct endpo
 The project administrator owns both database objects and installs pgvector. App and analytics migration roles get `CONNECT` and `CREATE` only on their respective databases and own the schemas and objects they create. SQL-created runtime roles receive the existing migration grants. Bootstrap revokes PUBLIC privileges on both QuerySense databases. It leaves the Neon maintenance database and provider-owned catalogs under Neon’s management. Neon administrators cannot change ACLs on built-in functions, so the large-object function revokes apply only to the isolated Testcontainers database. The reader’s default read-only mode and app-table/view boundaries still apply. Application SQL validation remains necessary before exposing analytics execution. [Neon roles and privileges](https://neon.com/docs/manage/roles) · [Neon pgvector](https://neon.com/docs/extensions/pgvector)
 
 The [setup steps](../README.md#use-hosted-postgresql-on-neon) cover fresh provisioning. Existing local data stays in its local volume until migrated separately.
+
+
+### Extend a populated Neon demo database
+
+[Extend demo orders](../infra/neon/extend-demo-orders.sql) adds completed synthetic orders, matching items, and paid payments through the current month. It reuses existing customers and products. Run it with the analytics owner on a synthetic development database, inside one transaction with the session timezone set to the application's business timezone. The script holds the fixture advisory lock and uses a reserved ID range so rerunning it in the same month keeps the existing records and inserts only missing orders. Read-only runtime permissions stay in place.

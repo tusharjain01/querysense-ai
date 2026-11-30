@@ -81,7 +81,7 @@ final class OpenRouterLlmProvider implements LlmProvider, AutoCloseable {
                     default -> "incomplete";
                 };
                 log.atWarn().addKeyValue("outcome", outcome).log("llm.openrouter.incomplete_response");
-                throw new LlmException(INVALID_RESPONSE);
+                throw new LlmException("length".equals(finish) ? TRUNCATED_RESPONSE : INVALID_RESPONSE);
             }
             var usage = json.path("usage");
             return new LlmResult<>(output.textValue(), name(), model, new LlmResult.Usage(

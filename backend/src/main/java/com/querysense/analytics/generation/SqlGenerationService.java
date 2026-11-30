@@ -8,12 +8,15 @@ import com.querysense.analytics.intent.QueryIntent;
 import com.querysense.analytics.intent.QueryOperation;
 import com.querysense.analytics.semantic.AnalyticsSchema.ColumnRef;
 import com.querysense.analytics.semantic.SchemaRegistryService;
+import com.querysense.analytics.semantic.SemanticDefinitions.Calculation;
+import com.querysense.analytics.semantic.SemanticDefinitions.DimensionKind;
 import com.querysense.analytics.semantic.SemanticDefinitions.MetricPlan;
 import com.querysense.common.web.ApiException;
 import com.querysense.common.web.ErrorCode;
 import com.querysense.llm.LlmException;
 import com.querysense.llm.LlmGateway;
 import com.querysense.llm.LlmRequest;
+import com.querysense.llm.LlmResult;
 import jakarta.validation.Validator;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -81,7 +84,7 @@ public class SqlGenerationService {
         return generate(intent);
     }
 
-    public record GenerationResult(GeneratedQuery query, com.querysense.llm.LlmResult.Usage usage) {}
+    public record GenerationResult(GeneratedQuery query, LlmResult.Usage usage, boolean usedModel) {}
 
     public GeneratedQuery generate(QueryIntent intent) {
         return generateWithUsage(intent, null).query();
@@ -136,7 +139,7 @@ public class SqlGenerationService {
                     LIMIT :limit
                     """.formatted(datePredicate).strip(), parameters,
                     List.of("Ordered by most recent order date, with order ID breaking ties."), validated);
-            return new GenerationResult(query, new com.querysense.llm.LlmResult.Usage(null, null, null));
+            return new GenerationResult(query, new LlmResult.Usage(null, null, null), false);
         }
 
         // Resolve approved grain, joins, and allowed tables.
@@ -166,6 +169,42 @@ public class SqlGenerationService {
         Map<String, String> parameterSpecs = new LinkedHashMap<>();
         buildParameters(validated, metricPlan, parameters, parameterSpecs, systemAssumptions);
 
+        if (validated.datedOrderRevenue() || validated.monthlyOrderTrend()) {
+            boolean trend = validated.monthlyOrderTrend();
+            var calculation = trend ? Calculation.COUNT_DISTINCT : Calculation.SUM;
+            var metric = metricPlan.metric();
+            var orderDate = new ColumnRef("orders", "order_date");
+            boolean validMonthlyDimension = metricPlan.dimensions().size() == 1
+                    && metricPlan.dimensions().getFirst().kind() == DimensionKind.MONTH
+                    && orderDate.equals(metricPlan.dimensions().getFirst().column());
+            if (!"orders".equals(metric.grain())
+                    || metric.calculation() != calculation
+                    || metric.operands().size() != 1 || !"orders".equals(metric.operands().getFirst().table())
+                    || trend && !validMonthlyDimension
+                    || !metricPlan.joins().isEmpty()
+                    || metric.requiredFilters().stream().anyMatch(filter -> !"orders".equals(filter.column().table()))) {
+                throw new ApiException(ErrorCode.INVALID_INTENT);
+            }
+            var sql = new StringBuilder("SELECT ");
+            if (trend) {
+                sql.append("date_trunc('month', analytics.orders.order_date AT TIME ZONE '")
+                        .append(metricPlan.businessTimezone().getId()).append("') AS period, COUNT(DISTINCT ")
+                        .append(metric.operands().getFirst()).append(") AS order_count");
+            } else {
+                sql.append("SUM(").append(metric.operands().getFirst()).append(") AS revenue");
+            }
+            sql.append(" FROM analytics.orders")
+                    .append(" WHERE analytics.orders.order_date >= :time_start AND analytics.orders.order_date < :time_end");
+            for (int i = 0; i < metric.requiredFilters().size(); i++) {
+                sql.append(" AND ").append(metric.requiredFilters().get(i).column()).append(" = :req_status_").append(i);
+            }
+            if (trend) {
+                sql.append(" GROUP BY period ORDER BY period ASC LIMIT :limit");
+            }
+            return new GenerationResult(new GeneratedQuery(sql.toString(), parameters, systemAssumptions, validated),
+                    new LlmResult.Usage(null, null, null), false);
+        }
+
         String context = buildTrustedContext(validated, metricPlan, grain, allowedTables, parameterSpecs);
         if (repairHint != null) {
             context = context + "Repair instruction: Previous SQL failed with syntax/structure error ("
@@ -179,11 +218,7 @@ public class SqlGenerationService {
                     new LlmRequest(LlmRequest.Template.SQL_GENERATION_V1, summary, context),
                     SqlProposal.class);
         } catch (LlmException exception) {
-            ErrorCode code = switch (exception.reason()) {
-                case RATE_LIMITED -> ErrorCode.PROVIDER_RATE_LIMITED;
-                case TIMEOUT, UNAVAILABLE, CIRCUIT_OPEN, MISCONFIGURED -> ErrorCode.LLM_UNAVAILABLE;
-                case INVALID_RESPONSE, REJECTED -> ErrorCode.INVALID_INTENT;
-            };
+            ErrorCode code = ErrorCode.fromLlmFailure(exception);
             throw new ApiException(code, exception);
         }
 
@@ -193,7 +228,7 @@ public class SqlGenerationService {
         List<String> allAssumptions = new ArrayList<>(systemAssumptions);
         allAssumptions.addAll(proposal.assumptions());
         var generated = new GeneratedQuery(proposal.sql().strip(), parameters, allAssumptions, validated);
-        return new GenerationResult(generated, llmResult.usage());
+        return new GenerationResult(generated, llmResult.usage(), true);
     }
 
     private void buildParameters(QueryIntent intent, MetricPlan plan,

@@ -105,9 +105,9 @@ class ExecutionAndOrchestrationTest {
         when(val2.assumptions()).thenReturn(List.of());
 
         when(generation.generateWithUsage(intent)).thenReturn(
-                new SqlGenerationService.GenerationResult(gen1, new LlmResult.Usage(10, 10, 20)));
+                new SqlGenerationService.GenerationResult(gen1, new LlmResult.Usage(10, 10, 20), true));
         when(generation.repairWithUsage(intent, "SQLState 42601")).thenReturn(
-                new SqlGenerationService.GenerationResult(gen2, new LlmResult.Usage(12, 8, 20)));
+                new SqlGenerationService.GenerationResult(gen2, new LlmResult.Usage(12, 8, 20), true));
         when(validation.validate(gen1)).thenReturn(val1);
         when(validation.validate(gen2)).thenReturn(val2);
 
@@ -141,7 +141,7 @@ class ExecutionAndOrchestrationTest {
         var gen1 = new GeneratedQuery("SELECT * FROM ecommerce.orders", List.of(), List.of(), intent);
 
         when(generation.generateWithUsage(intent)).thenReturn(
-                new SqlGenerationService.GenerationResult(gen1, new LlmResult.Usage(5, 5, 10)));
+                new SqlGenerationService.GenerationResult(gen1, new LlmResult.Usage(5, 5, 10), true));
         when(validation.validate(gen1)).thenThrow(new ApiException(ErrorCode.SQL_POLICY_VIOLATION));
 
         assertThatExceptionOfType(ApiException.class)

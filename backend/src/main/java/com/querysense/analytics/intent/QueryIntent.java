@@ -15,6 +15,17 @@ public record QueryIntent(QueryOperation operation, String entity, String metric
                 && sortDirection == SortDirection.DESC && filters.isEmpty();
     }
 
+    public boolean datedOrderRevenue() {
+        return operation == QueryOperation.AGGREGATION && "orders".equals(entity) && "REVENUE".equals(metric)
+                && dimensions.isEmpty() && filters.isEmpty() && timeRange != null && comparisonTimeRange == null;
+    }
+
+    public boolean monthlyOrderTrend() {
+        return operation == QueryOperation.TREND && "orders".equals(entity) && "ORDER_COUNT".equals(metric)
+                && dimensions.equals(List.of("MONTH")) && filters.isEmpty()
+                && timeRange != null && comparisonTimeRange == null;
+    }
+
     @Override
     public String toString() {
         return "QueryIntent[operation=" + operation + ", filter values redacted]";

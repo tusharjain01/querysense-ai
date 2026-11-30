@@ -9,7 +9,11 @@ import {
   SignInPage,
 } from '@/features/auth/AuthRoutes'
 import { ConnectivityPage } from '@/features/connectivity/ConnectivityPage'
-import { SettingsPage } from '@/features/insights/SettingsPage'
+const SettingsPage = lazy(() =>
+  import('@/features/insights/SettingsPage').then(({ SettingsPage }) => ({
+    default: SettingsPage,
+  })),
+)
 const SchemaExplorerPage = lazy(() =>
   import('@/features/insights/SchemaExplorerPage').then(
     ({ SchemaExplorerPage }) => ({

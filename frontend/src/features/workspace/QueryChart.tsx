@@ -14,15 +14,6 @@ import {
 } from 'recharts'
 import type { ChartSuggestion } from './workspaceTypes'
 
-const CHART_COLORS = [
-  '#4f46e5',
-  '#6366f1',
-  '#818cf8',
-  '#0ea5e9',
-  '#14b8a6',
-  '#f59e0b',
-]
-
 export default function QueryChart({
   chartData,
   suggestedChart,
@@ -43,7 +34,7 @@ export default function QueryChart({
               type="monotone"
               dataKey="y"
               name={suggestedChart.yColumn}
-              stroke="#4f46e5"
+              stroke="var(--primary)"
               strokeWidth={2}
             />
           </LineChart>
@@ -62,7 +53,8 @@ export default function QueryChart({
               {chartData.map((_entry, idx) => (
                 <Cell
                   key={idx}
-                  fill={CHART_COLORS[idx % CHART_COLORS.length]}
+                  fill="var(--primary)"
+                  fillOpacity={1 - (idx % 5) * 0.14}
                 />
               ))}
             </Pie>
@@ -76,7 +68,7 @@ export default function QueryChart({
             <Bar
               dataKey="y"
               name={suggestedChart.yColumn}
-              fill="#4f46e5"
+              fill="var(--primary)"
               radius={[4, 4, 0, 0]}
             />
           </BarChart>

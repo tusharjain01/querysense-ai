@@ -48,6 +48,10 @@ The OpenAPI document is also available through Swagger UI at `http://127.0.0.1:8
 
 ## Structured query intent
 
+“What is our total revenue last month?” uses the catalog revenue definition and the previous calendar month in the configured business timezone. The application binds the catalog status filter and both date boundaries, then validates and executes the SQL through the standard read-only path. This phrasing needs no model call.
+
+“Monthly order count trend this year” counts distinct completed orders by calendar month in the configured business timezone, using the catalog and validated read-only SQL. Months with no completed orders are omitted. This suggested wording needs no model call.
+
 A new turn with “Show analytics” returns an operation clarification without invoking AI or executing SQL. An explicit bounded request such as “List the 3 most recent orders” uses the approved orders view, sorted by order date descending and then order ID descending. This path uses a bound limit and passes through the standard SQL validator and read-only execution service without needing a model call. A vague period such as “recent orders” requires clarification even if the inferred intent already sorts by recency. If the user supplies a date window for a descending order list, the query binds an inclusive start and exclusive end and keeps the same sort order. For single-window intents, SQL validation checks both bound timestamps against the intent and requires both predicates on the approved orders date column.
 
 Phase 7 defines an internal JSON contract consumed by the backend. There is no intent or arbitrary prompt endpoint in this phase.
@@ -198,6 +202,8 @@ Malformed JSON and invalid parameter types also use `INVALID_REQUEST`. They can 
 | 504 | `QUERY_TIMEOUT` | Database query timed out |
 
 Other framework 4xx responses use `HTTP_ERROR` and preserve their HTTP status. Domain codes are defined now for later route implementations. In the planned conversation flow, an accepted terminal turn failure persists its outcome and advances the version before the client refetches. CSV export uses stored snapshots and quoted, formula-safe fields.
+
+A provider response cut off by its output limit maps to `503 LLM_UNAVAILABLE`. A failed conversation turn records a safe retry message. During clarification, provider truncation preserves the remaining rounds.
 
 ## Run the security and Redis smoke sequence
 

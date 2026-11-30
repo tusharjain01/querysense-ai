@@ -7,7 +7,7 @@ import {
   Moon,
   Settings,
   Sun,
-} from 'lucide-react'
+} from 'kubai-icons-react/line'
 import { Link, useLocation } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { logout } from '@/features/auth/authClient'
@@ -40,6 +40,7 @@ export function AppNavHeader({ title }: { title: string }) {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex items-center gap-4">
           <Link
+            data-kubai-trigger=""
             to="/workspace"
             className="text-sm font-semibold tracking-tight text-foreground"
           >
@@ -56,15 +57,20 @@ export function AppNavHeader({ title }: { title: string }) {
             const active = location.pathname === to
             return (
               <Link
+                data-kubai-trigger=""
                 key={to}
                 to={to}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 sm:min-h-8 text-xs font-medium transition-colors ${
                   active
                     ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                <Icon
+                  trigger="parent"
+                  className="h-3.5 w-3.5"
+                  aria-hidden="true"
+                />
                 {label}
               </Link>
             )
@@ -81,9 +87,9 @@ export function AppNavHeader({ title }: { title: string }) {
             onClick={toggleTheme}
           >
             {theme === 'dark' ? (
-              <Sun className="h-4 w-4" />
+              <Sun trigger="parent" className="h-4 w-4" />
             ) : (
-              <Moon className="h-4 w-4" />
+              <Moon trigger="parent" className="h-4 w-4" />
             )}
           </Button>
           <Button

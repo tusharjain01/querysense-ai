@@ -105,7 +105,7 @@ class LlmGatewayTest {
         ChatModel chat = mock(ChatModel.class);
         when(chat.call(any(Prompt.class))).thenReturn(response("partial", "MAX_TOKENS", null));
 
-        assertFailure(gateway(gemini(chat), settings(3, 4), new SimpleMeterRegistry()), INVALID_RESPONSE, false);
+        assertFailure(gateway(gemini(chat), settings(3, 4), new SimpleMeterRegistry()), TRUNCATED_RESPONSE, false);
         verify(chat).call(any(Prompt.class));
     }
 
